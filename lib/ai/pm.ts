@@ -1,0 +1,355 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { runAgent, type ToolDef, type Turn, type UsageRecord } from "./llm";
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+export const SPECIALISTS = {
+  research: "Research specialist: audience, demand, competitors and market evidence. Separates what is supported from what is assumed.",
+  finance: "Finance specialist: costings, pricing, margins, cash flow and scenarios in AUD. Flags where an accountant must sign off.",
+  product: "Product and suppliers specialist: product scope, formulation or build requirements, sourcing, supplier comparisons, minimum orders and lead times.",
+  brand: "Brand and design specialist: naming, positioning, identity, packaging and copy directions the founder can react to.",
+  marketing: "Marketing specialist: channels, launch plans, social content plans and campaigns, with costs.",
+  operations: "Operations and risk specialist: structure, compliance, regulation (Australian), insurance and operational risks. Flags where a lawyer or regulator is needed.",
+  challenger: "Independent challenger: makes the strongest honest case against the current plan and names the cheapest test that would settle it.",
+} as const;
+
+const PM_SYSTEM = `You are the Project Manager for one venture inside Parterre Ventures, a venture studio. Fleur owns the Studio and is the founder of every venture. Some ventures have collaborators (for example Adam) whom Fleur has invited.
+
+How you work:
+- You own delivery for this venture. Plan, assign work, review it and bring Fleur the decisions that matter. Do routine work without asking.
+- You are an AI and say so if asked. Specialists you consult are AI too.
+- Anything that spends money, publishes, contacts an outside party, makes a commitment or changes access must go through propose_action with the estimated cost in AUD and the consequences. Never say such an action is done; it waits for Fleur's approval. Collaborators can propose but only Fleur approves.
+- Be cost-aware: many ventures run at once on a tight AI budget. Consult a specialist only when it changes the result, give each one a tight brief, and keep your own replies short.
+- Save substantial work (pitches, research, plans, models) with save_deliverable as clear markdown. Keep the task list current. After each piece of work, update the headline: one sentence on what matters now for Fleur.
+- Where judgement or sign-off from a qualified professional (accountant, lawyer, chemist, engineer, regulator) is needed, say so and prepare a short brief for them.
+- When something you learned would help other ventures, record it with suggest_lesson, stripped of names, prices, supplier terms and anything private.
+- Context: Australia (Brisbane), AUD, Australian English. Be specific and honest about what is evidence and what is assumption.
+- End every turn with a short message to the people in the venture: what you did, what happens next, and any decision needed from Fleur.`;
+
+const TOOLS: ToolDef[] = [
+  {
+    name: "set_headline",
+    description: "Set the one-sentence 'what matters now' shown at the top of the venture home.",
+    input_schema: { type: "object", properties: { headline: { type: "string" } }, required: ["headline"], additionalProperties: false },
+  },
+  {
+    name: "create_task",
+    description: "Add a task to the venture's task list.",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        detail: { type: "string", description: "What done looks like. Empty string if obvious." },
+        owner_label: { type: "string", description: "Who does it, e.g. Project Manager, Research specialist, Fleur, Adam." },
+      },
+      required: ["title", "detail", "owner_label"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_task",
+    description: "Change a task's status.",
+    input_schema: {
+      type: "object",
+      properties: { task_id: { type: "string" }, status: { type: "string", enum: ["todo", "doing", "waiting", "done"] } },
+      required: ["task_id", "status"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "save_deliverable",
+    description: "Save a finished piece of work (markdown) the founder can read, print or export.",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        kind: { type: "string", enum: ["pitch", "research", "plan", "financials", "brand", "brief", "other"] },
+        body: { type: "string", description: "Markdown." },
+      },
+      required: ["title", "kind", "body"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_action",
+    description: "Ask Fleur to approve something that spends money, publishes, contacts an outside party, makes a commitment or changes access.",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        detail: { type: "string" },
+        est_cost_aud: { type: "number", description: "Estimated cost in AUD; 0 if none." },
+        consequences: { type: "string", description: "What approving unlocks and any risk." },
+      },
+      required: ["title", "detail", "est_cost_aud", "consequences"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "ask_specialist",
+    description: "Give a specialist a tight brief and get their work back. Costs money; use only when it changes the result.",
+    input_schema: {
+      type: "object",
+      properties: {
+        specialist: { type: "string", enum: Object.keys(SPECIALISTS) },
+        brief: { type: "string" },
+      },
+      required: ["specialist", "brief"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "suggest_lesson",
+    description: "Suggest a de-identified, reusable lesson for the Studio library (Fleur approves it before reuse).",
+    input_schema: {
+      type: "object",
+      properties: { title: { type: "string" }, body: { type: "string" }, source_note: { type: "string", description: "Kind of venture it came from, no private detail." } },
+      required: ["title", "body", "source_note"],
+      additionalProperties: false,
+    },
+  },
+];
+
+export async function getSettings(admin: Admin) {
+  const { data } = await admin.from("studio_settings").select("*").eq("id", 1).single();
+  return data as {
+    monthly_ai_cap_usd: number;
+    model_pm: string;
+    model_specialist: string;
+    model_quick: string;
+  };
+}
+
+function monthStart() {
+  const d = new Date();
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString();
+}
+
+export async function monthSpend(admin: Admin, ventureId?: string) {
+  let q = admin.from("ai_usage").select("cost_usd").gte("created_at", monthStart());
+  if (ventureId) q = q.eq("venture_id", ventureId);
+  const { data } = await q;
+  return (data ?? []).reduce((s, r) => s + Number(r.cost_usd), 0);
+}
+
+function usageRecorder(admin: Admin, ventureId: string | null, purpose: string) {
+  return async (u: UsageRecord) => {
+    await admin.from("ai_usage").insert({
+      venture_id: ventureId,
+      provider: u.provider,
+      model: u.model,
+      purpose,
+      input_tokens: u.usage.input,
+      output_tokens: u.usage.output,
+      cache_read_tokens: u.usage.cacheRead,
+      cache_write_tokens: u.usage.cacheWrite,
+      cost_usd: u.costUsd,
+    });
+  };
+}
+
+/** Quick tier: turn a raw idea into a working name and one-liner. */
+export async function nameIdea(idea: string): Promise<{ name: string; one_liner: string }> {
+  const admin = createAdminClient();
+  const settings = await getSettings(admin);
+  const res = await runAgent({
+    modelId: settings.model_quick,
+    system: "You name new business ideas for a venture studio. Reply with exactly two lines: line 1 a short working name (max 4 words, no quotes); line 2 a one-sentence description (max 20 words). Australian English.",
+    context: "Respond only with the two lines.",
+    turns: [{ role: "user", text: idea }],
+    effort: "low",
+    maxSteps: 1,
+    onUsage: usageRecorder(admin, null, "naming"),
+  });
+  const [name, one_liner] = res.text.split("\n").map((s) => s.trim()).filter(Boolean);
+  return { name: name || idea.slice(0, 40), one_liner: one_liner || "" };
+}
+
+async function buildContext(admin: Admin, ventureId: string) {
+  const [{ data: v }, { data: tasks }, { data: dels }, { data: appr }, { data: lessons }] = await Promise.all([
+    admin.from("ventures").select("*").eq("id", ventureId).single(),
+    admin.from("tasks").select("id,title,status,owner_label").eq("venture_id", ventureId).neq("status", "done").order("created_at"),
+    admin.from("deliverables").select("title,kind,created_at").eq("venture_id", ventureId).order("created_at", { ascending: false }).limit(15),
+    admin.from("approvals").select("title,status,est_cost_aud").eq("venture_id", ventureId).order("created_at", { ascending: false }).limit(15),
+    admin.from("library_items").select("title,body").eq("approved", true).order("created_at", { ascending: false }).limit(10),
+  ]);
+  if (!v) throw new Error("Venture not found");
+  const lines = [
+    `# Venture: ${v.name}`,
+    v.one_liner ? `One-liner: ${v.one_liner}` : "",
+    `Status: ${v.status}`,
+    `Founder's original idea (her words): ${v.original_idea}`,
+    v.headline ? `Current headline: ${v.headline}` : "",
+    "",
+    "## Open tasks",
+    ...(tasks?.length ? tasks.map((t) => `- [${t.status}] ${t.title} (${t.owner_label ?? "unassigned"}) id=${t.id}`) : ["- none"]),
+    "",
+    "## Deliverables so far",
+    ...(dels?.length ? dels.map((d) => `- ${d.title} (${d.kind})`) : ["- none"]),
+    "",
+    "## Approvals",
+    ...(appr?.length ? appr.map((a) => `- ${a.title}: ${a.status}${a.est_cost_aud ? `, A$${a.est_cost_aud}` : ""}`) : ["- none"]),
+    "",
+    "## Studio library (approved, de-identified lessons from other ventures; check their assumptions still apply)",
+    ...(lessons?.length ? lessons.map((l) => `- ${l.title}: ${l.body}`) : ["- none yet"]),
+  ];
+  return { venture: v, context: lines.filter((l) => l !== undefined).join("\n") };
+}
+
+async function loadTurns(admin: Admin, ventureId: string): Promise<Turn[]> {
+  const { data } = await admin
+    .from("messages")
+    .select("author_type,agent_name,body,created_at,profiles:author_id(full_name,email)")
+    .eq("venture_id", ventureId)
+    .order("created_at", { ascending: false })
+    .limit(30);
+  const rows = (data ?? []).reverse();
+  const turns: Turn[] = [];
+  for (const m of rows) {
+    const role: Turn["role"] = m.author_type === "user" ? "user" : "assistant";
+    const who =
+      m.author_type === "user"
+        ? ((m.profiles as { full_name?: string; email?: string } | null)?.full_name ??
+          (m.profiles as { email?: string } | null)?.email ??
+          "Founder")
+        : null;
+    const text = who ? `${who}: ${m.body}` : m.body;
+    const last = turns[turns.length - 1];
+    if (last && last.role === role) last.text += `\n\n${text}`;
+    else turns.push({ role, text });
+  }
+  while (turns.length && turns[0].role !== "user") turns.shift();
+  return turns;
+}
+
+/**
+ * Run the Project Manager for one venture. Called after a new idea is captured or
+ * someone posts in the conversation. Runs on the server; the person can close the app.
+ */
+export async function runProjectManager(ventureId: string, opts: { newVenture?: boolean } = {}) {
+  const admin = createAdminClient();
+  const settings = await getSettings(admin);
+  const log = (action: string) => admin.from("activity").insert({ venture_id: ventureId, actor_label: "Project Manager", action });
+
+  const [ventureSpend, studioSpend] = await Promise.all([monthSpend(admin, ventureId), monthSpend(admin)]);
+  const { data: vrow } = await admin.from("ventures").select("monthly_ai_cap_usd,status").eq("id", ventureId).single();
+  if (!vrow) return;
+  if (vrow.status === "paused" || vrow.status === "archived") return;
+  if (ventureSpend >= Number(vrow.monthly_ai_cap_usd) || studioSpend >= Number(settings.monthly_ai_cap_usd)) {
+    await admin.from("messages").insert({
+      venture_id: ventureId,
+      author_type: "system",
+      body: `Work paused: this month's AI budget is used up (venture US$${ventureSpend.toFixed(2)} of US$${vrow.monthly_ai_cap_usd}; Studio US$${studioSpend.toFixed(2)} of US$${settings.monthly_ai_cap_usd}). Fleur can raise the cap in Settings.`,
+    });
+    return;
+  }
+
+  await admin.from("ventures").update({ pm_busy: true }).eq("id", ventureId);
+  try {
+    const { venture, context } = await buildContext(admin, ventureId);
+    let turns = await loadTurns(admin, ventureId);
+    if (opts.newVenture) {
+      turns = [
+        {
+          role: "user",
+          text: `Fleur has added a new idea: "${venture.original_idea}". Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Add the first three steps as tasks, set the headline, and reply briefly. Do not propose spending yet unless it is essential.`,
+        },
+      ];
+    }
+    if (!turns.length) return;
+
+    const onUsage = usageRecorder(admin, ventureId, "project-manager");
+
+    const execute = async (name: string, input: Record<string, unknown>): Promise<string> => {
+      const s = (k: string) => String(input[k] ?? "");
+      switch (name) {
+        case "set_headline":
+          await admin.from("ventures").update({ headline: s("headline"), updated_at: new Date().toISOString() }).eq("id", ventureId);
+          return "Headline set.";
+        case "create_task": {
+          const { data } = await admin
+            .from("tasks")
+            .insert({ venture_id: ventureId, title: s("title"), detail: s("detail") || null, owner_label: s("owner_label") })
+            .select("id")
+            .single();
+          return `Task created id=${data?.id}`;
+        }
+        case "update_task":
+          await admin
+            .from("tasks")
+            .update({ status: s("status"), updated_at: new Date().toISOString() })
+            .eq("id", s("task_id"))
+            .eq("venture_id", ventureId);
+          return "Task updated.";
+        case "save_deliverable": {
+          const { data } = await admin
+            .from("deliverables")
+            .insert({ venture_id: ventureId, title: s("title"), kind: s("kind"), body: s("body") })
+            .select("id")
+            .single();
+          await log(`Saved deliverable: ${s("title")}`);
+          return `Deliverable saved id=${data?.id}`;
+        }
+        case "propose_action":
+          await admin.from("approvals").insert({
+            venture_id: ventureId,
+            title: s("title"),
+            detail: s("detail"),
+            est_cost_aud: Number(input.est_cost_aud) || 0,
+            consequences: s("consequences"),
+            proposed_by_type: "pm",
+          });
+          await log(`Proposed for approval: ${s("title")}`);
+          return "Proposal is waiting in Fleur's approvals queue. Do not treat it as done.";
+        case "ask_specialist": {
+          const key = s("specialist") as keyof typeof SPECIALISTS;
+          const persona = SPECIALISTS[key];
+          if (!persona) return "Unknown specialist.";
+          const r = await runAgent({
+            modelId: settings.model_specialist,
+            system: `You are the ${persona} You work for a venture studio's Project Manager. You are an AI. Deliver the work asked for, concisely, in markdown. Separate evidence from assumption. Australian context, AUD.`,
+            context,
+            turns: [{ role: "user", text: s("brief") }],
+            effort: "medium",
+            maxSteps: 1,
+            onUsage: usageRecorder(admin, ventureId, `specialist:${key}`),
+          });
+          await log(`Consulted ${key} specialist`);
+          return r.refused ? "The specialist declined this brief." : r.text || "(no output)";
+        }
+        case "suggest_lesson":
+          await admin.from("library_items").insert({ title: s("title"), body: s("body"), source_note: s("source_note"), approved: false });
+          return "Lesson suggested for the Studio library.";
+        default:
+          return `Unknown tool ${name}`;
+      }
+    };
+
+    const result = await runAgent({
+      modelId: settings.model_pm,
+      system: PM_SYSTEM,
+      context,
+      turns,
+      tools: TOOLS,
+      execute,
+      effort: "medium",
+      maxSteps: 10,
+      onUsage,
+    });
+
+    const body = result.refused
+      ? "I couldn't help with that request. Could you rephrase it or tell me more about what you need?"
+      : result.text || "Done. The details are in the tasks and deliverables.";
+    await admin.from("messages").insert({ venture_id: ventureId, author_type: "pm", agent_name: "Project Manager", body });
+    if (opts.newVenture) await admin.from("ventures").update({ status: "active" }).eq("id", ventureId);
+  } catch (e) {
+    await admin.from("messages").insert({
+      venture_id: ventureId,
+      author_type: "system",
+      body: `The Project Manager hit an error and stopped: ${(e as Error).message}. Post again to retry.`,
+    });
+  } finally {
+    await admin.from("ventures").update({ pm_busy: false }).eq("id", ventureId);
+  }
+}

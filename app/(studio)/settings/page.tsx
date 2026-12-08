@@ -1,0 +1,173 @@
+import { requireProfile, MODULES, LEVELS, MODULE_LABELS, type Level, type Module } from "@/lib/auth";
+import { MODELS, TIER_LABELS, providerAvailable, type Tier } from "@/lib/ai/models";
+import { inviteCollaborator, removeMember, updateMember, updateName, updateStudioSettings } from "@/app/actions";
+import { SubmitButton } from "@/components/SubmitButton";
+
+export const metadata = { title: "Settings" };
+
+const LEVEL_LABEL: Record<Level, string> = { none: "No access", view: "View", propose: "Propose", edit: "Edit" };
+
+function PermissionSelects({ current }: { current?: Partial<Record<Module, Level>> }) {
+  return (
+    <div className="scroll">
+      <table className="perm">
+        <tbody>
+          {MODULES.map((m) => (
+            <tr key={m}>
+              <th scope="row">{MODULE_LABELS[m]}</th>
+              <td>
+                <select name={`perm:${m}`} defaultValue={current?.[m] ?? (m === "costs" ? "none" : m === "deliverables" ? "view" : m === "approvals" ? "propose" : "edit")} aria-label={`${MODULE_LABELS[m]} access`}>
+                  {LEVELS.filter((l) => m !== "approvals" || l !== "edit").map((l) => (
+                    <option key={l} value={l}>
+                      {LEVEL_LABEL[l]}
+                    </option>
+                  ))}
+                </select>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default async function Settings() {
+  const { supabase, profile } = await requireProfile();
+
+  const nameForm = (
+    <form action={updateName} className="card stack" style={{ maxWidth: 520 }}>
+      <h2>Your name</h2>
+      <label>
+        Shown to others in conversations
+        <input name="full_name" defaultValue={profile.full_name ?? ""} />
+      </label>
+      <div>
+        <SubmitButton>Save</SubmitButton>
+      </div>
+    </form>
+  );
+
+  if (!profile.is_owner) {
+    return (
+      <>
+        <h1>Settings</h1>
+        {nameForm}
+      </>
+    );
+  }
+
+  const [{ data: s }, { data: ventures }, { data: members }] = await Promise.all([
+    supabase.from("studio_settings").select("*").eq("id", 1).single(),
+    supabase.from("ventures").select("id,name,monthly_ai_cap_usd").neq("status", "archived").order("created_at"),
+    supabase.from("venture_members").select("venture_id,user_id,permissions,profiles(full_name,email),ventures(name)"),
+  ]);
+
+  const tierKey: Record<Tier, "model_pm" | "model_specialist" | "model_quick"> = {
+    pm: "model_pm",
+    specialist: "model_specialist",
+    quick: "model_quick",
+  };
+
+  return (
+    <>
+      <div className="stack" style={{ gap: 4 }}>
+        <p className="eyebrow">Settings</p>
+        <h1>Studio settings</h1>
+      </div>
+
+      <form action={updateStudioSettings} className="card stack">
+        <h2>AI models and budgets</h2>
+        <p className="muted small">
+          Each kind of work goes to the model you choose here. Cheaper models for routine jobs keep costs down.
+          {!providerAvailable("openai") && " OpenAI models appear once an OpenAI API key is added to the hosting settings."}
+        </p>
+        {(Object.keys(TIER_LABELS) as Tier[]).map((t) => (
+          <label key={t}>
+            {TIER_LABELS[t]}
+            <select name={tierKey[t]} defaultValue={s?.[tierKey[t]]}>
+              {MODELS.filter((m) => providerAvailable(m.provider)).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}: US${m.input} in / US${m.output} out per million tokens
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <label>
+          Studio monthly AI cap (US$)
+          <input name="monthly_ai_cap_usd" type="number" min="1" step="1" defaultValue={s?.monthly_ai_cap_usd} />
+        </label>
+        {!!ventures?.length && (
+          <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend style={{ fontWeight: 600, marginBottom: 8 }}>Monthly AI cap per venture (US$)</legend>
+            <div className="grid">
+              {ventures.map((v) => (
+                <label key={v.id}>
+                  {v.name}
+                  <input name={`cap:${v.id}`} type="number" min="1" step="1" defaultValue={v.monthly_ai_cap_usd} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        <div>
+          <SubmitButton>Save</SubmitButton>
+        </div>
+      </form>
+
+      <section className="card stack">
+        <h2>Collaborators</h2>
+        <p className="muted small">
+          Collaborators see only the ventures you add them to, and only the parts you allow. They can propose spending or outside actions; only you can approve.
+        </p>
+        {(members ?? []).map((m) => {
+          const p = m.profiles as unknown as { full_name: string | null; email: string } | null;
+          const v = m.ventures as unknown as { name: string } | null;
+          return (
+            <details key={`${m.venture_id}:${m.user_id}`} className="card">
+              <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+                {p?.full_name ?? p?.email} · {v?.name}
+              </summary>
+              <form action={updateMember.bind(null, m.venture_id, m.user_id)} className="stack" style={{ marginTop: 12 }}>
+                <PermissionSelects current={m.permissions as Partial<Record<Module, Level>>} />
+                <div className="row">
+                  <SubmitButton>Save access</SubmitButton>
+                  <button className="btn ghost" formAction={removeMember.bind(null, m.venture_id, m.user_id)}>
+                    Remove from venture
+                  </button>
+                </div>
+              </form>
+            </details>
+          );
+        })}
+
+        <form action={inviteCollaborator} className="stack">
+          <h3>Add someone to a venture</h3>
+          <div className="grid">
+            <label>
+              Email
+              <input name="email" type="email" required />
+            </label>
+            <label>
+              Venture
+              <select name="venture_id" required>
+                {(ventures ?? []).map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <PermissionSelects />
+          <div>
+            <SubmitButton pending="Sending invitation…">Invite</SubmitButton>
+          </div>
+        </form>
+      </section>
+
+      {nameForm}
+    </>
+  );
+}

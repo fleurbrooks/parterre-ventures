@@ -1,0 +1,191 @@
+"use server";
+
+import { after } from "next/server";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { requireOwner, requireProfile, MODULES, LEVELS, type Level } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { nameIdea, runProjectManager } from "@/lib/ai/pm";
+import { MODELS } from "@/lib/ai/models";
+
+/** Capture one idea, or several (one per line), and start a Project Manager on each. */
+export async function createVentures(formData: FormData) {
+  const { supabase, profile } = await requireOwner();
+  const raw = String(formData.get("ideas") ?? "").trim();
+  const several = formData.get("several") === "on";
+  const ideas = (several ? raw.split(/\n+/) : [raw]).map((s) => s.trim()).filter(Boolean);
+  if (!ideas.length) return;
+
+  const ids: string[] = [];
+  for (const idea of ideas) {
+    const { name, one_liner } = await nameIdea(idea);
+    const { data, error } = await supabase
+      .from("ventures")
+      .insert({ name, one_liner, original_idea: idea, created_by: profile.id, status: "pitching", pm_busy: true })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    ids.push(data.id);
+  }
+  // The Project Managers keep working after the page returns.
+  after(async () => {
+    await Promise.all(ids.map((id) => runProjectManager(id, { newVenture: true })));
+  });
+  revalidatePath("/");
+  redirect(ids.length === 1 ? `/ventures/${ids[0]}` : "/");
+}
+
+export async function postMessage(ventureId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const body = String(formData.get("body") ?? "").trim();
+  if (!body) return;
+  const { error } = await supabase
+    .from("messages")
+    .insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body });
+  if (error) throw new Error("You don't have permission to post in this venture.");
+  after(() => runProjectManager(ventureId));
+  revalidatePath(`/ventures/${ventureId}`);
+}
+
+export async function proposeAction(ventureId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const { error } = await supabase.from("approvals").insert({
+    venture_id: ventureId,
+    title: String(formData.get("title") ?? "").trim(),
+    detail: String(formData.get("detail") ?? "").trim() || null,
+    est_cost_aud: Number(formData.get("cost")) || 0,
+    consequences: String(formData.get("consequences") ?? "").trim() || null,
+    proposed_by_type: "user",
+    proposed_by: profile.id,
+  });
+  if (error) throw new Error("You don't have permission to propose in this venture.");
+  revalidatePath(`/ventures/${ventureId}`);
+}
+
+export async function decideApproval(approvalId: string, decision: "approved" | "declined" | "question", formData: FormData) {
+  const { supabase, profile } = await requireOwner();
+  const note = String(formData.get("note") ?? "").trim() || null;
+  const { data: a, error } = await supabase
+    .from("approvals")
+    .update({ status: decision, decided_by: profile.id, decided_at: new Date().toISOString(), decision_note: note })
+    .eq("id", approvalId)
+    .select("venture_id,title")
+    .single();
+  if (error || !a) throw new Error("Could not record the decision.");
+
+  const verb = decision === "approved" ? "approved" : decision === "declined" ? "declined" : "has a question about";
+  const admin = createAdminClient();
+  await admin.from("messages").insert({
+    venture_id: a.venture_id,
+    author_type: "user",
+    author_id: profile.id,
+    body: `I ${verb} "${a.title}".${note ? ` ${note}` : ""}`,
+  });
+  await admin.from("activity").insert({ venture_id: a.venture_id, actor_label: "Fleur", action: `${verb} ${a.title}` });
+  after(() => runProjectManager(a.venture_id));
+  revalidatePath("/");
+  revalidatePath("/approvals");
+  revalidatePath(`/ventures/${a.venture_id}`);
+}
+
+export async function setVentureStatus(ventureId: string, status: string) {
+  const { supabase } = await requireOwner();
+  await supabase.from("ventures").update({ status, updated_at: new Date().toISOString() }).eq("id", ventureId);
+  revalidatePath("/");
+  revalidatePath(`/ventures/${ventureId}`);
+}
+
+export async function setTaskStatus(ventureId: string, taskId: string, status: string) {
+  const { supabase } = await requireProfile();
+  await supabase.from("tasks").update({ status, updated_at: new Date().toISOString() }).eq("id", taskId);
+  revalidatePath(`/ventures/${ventureId}`);
+}
+
+export async function updateStudioSettings(formData: FormData) {
+  const { supabase } = await requireOwner();
+  const valid = (v: FormDataEntryValue | null) => MODELS.some((m) => m.id === v);
+  const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  for (const key of ["model_pm", "model_specialist", "model_quick"]) {
+    const v = formData.get(key);
+    if (valid(v)) update[key] = v;
+  }
+  const cap = Number(formData.get("monthly_ai_cap_usd"));
+  if (cap > 0) update.monthly_ai_cap_usd = cap;
+  await supabase.from("studio_settings").update(update).eq("id", 1);
+
+  // Per-venture caps
+  for (const [k, v] of formData.entries()) {
+    if (k.startsWith("cap:") && Number(v) > 0) {
+      await supabase.from("ventures").update({ monthly_ai_cap_usd: Number(v) }).eq("id", k.slice(4));
+    }
+  }
+  revalidatePath("/settings");
+}
+
+function readPermissions(formData: FormData) {
+  const perms: Record<string, Level> = {};
+  for (const m of MODULES) {
+    const v = String(formData.get(`perm:${m}`) ?? "none") as Level;
+    perms[m] = (LEVELS as readonly string[]).includes(v) ? v : "none";
+  }
+  return perms;
+}
+
+export async function inviteCollaborator(formData: FormData) {
+  const { supabase } = await requireOwner();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const ventureId = String(formData.get("venture_id") ?? "");
+  if (!email || !ventureId) return;
+  const admin = createAdminClient();
+
+  let { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
+  if (!existing) {
+    const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
+      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback`,
+    });
+    if (error) throw new Error(error.message);
+    existing = { id: data.user.id };
+  }
+  await supabase
+    .from("venture_members")
+    .upsert({ venture_id: ventureId, user_id: existing.id, permissions: readPermissions(formData) });
+  revalidatePath("/settings");
+}
+
+export async function updateMember(ventureId: string, userId: string, formData: FormData) {
+  const { supabase } = await requireOwner();
+  await supabase
+    .from("venture_members")
+    .update({ permissions: readPermissions(formData) })
+    .eq("venture_id", ventureId)
+    .eq("user_id", userId);
+  revalidatePath("/settings");
+}
+
+export async function removeMember(ventureId: string, userId: string) {
+  const { supabase } = await requireOwner();
+  await supabase.from("venture_members").delete().eq("venture_id", ventureId).eq("user_id", userId);
+  revalidatePath("/settings");
+}
+
+export async function decideLesson(id: string, approve: boolean) {
+  const { supabase } = await requireOwner();
+  if (approve) await supabase.from("library_items").update({ approved: true }).eq("id", id);
+  else await supabase.from("library_items").delete().eq("id", id);
+  revalidatePath("/library");
+}
+
+export async function updateName(formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const full_name = String(formData.get("full_name") ?? "").trim();
+  const admin = createAdminClient();
+  await admin.from("profiles").update({ full_name: full_name || null }).eq("id", profile.id);
+  void supabase;
+  revalidatePath("/settings");
+}
+
+export async function signOut() {
+  const { supabase } = await requireProfile();
+  await supabase.auth.signOut();
+  redirect("/login");
+}
