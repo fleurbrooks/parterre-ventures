@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export interface Profile {
   id: string;
@@ -15,8 +16,28 @@ export async function requireProfile() {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).single();
-  if (!profile) redirect("/login");
+  let { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  if (!profile) {
+    // The account was made before the database setup ran (or the setup trigger missed it):
+    // create the profile now rather than sending the person back to sign in.
+    const admin = createAdminClient();
+    const { data: settings, error: settingsError } = await admin.from("studio_settings").select("owner_email").eq("id", 1).maybeSingle();
+    if (settingsError || !settings) {
+      console.error("Profile setup: studio_settings unreadable", settingsError?.message);
+      redirect("/login?problem=setup");
+    }
+    const email = user.email ?? "";
+    const { data: created, error } = await admin
+      .from("profiles")
+      .upsert({ id: user.id, email, is_owner: email.toLowerCase() === String(settings.owner_email).toLowerCase() })
+      .select("*")
+      .single();
+    if (error || !created) {
+      console.error("Profile setup failed", error?.message);
+      redirect("/login?problem=profile");
+    }
+    profile = created;
+  }
   return { supabase, profile: profile as Profile };
 }
 
