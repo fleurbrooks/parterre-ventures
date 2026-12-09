@@ -8,6 +8,8 @@ import { requireOwner, requireProfile, MODULES, LEVELS, type Level } from "@/lib
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nameIdea, runProjectManager } from "@/lib/ai/pm";
 import { summariseFile } from "@/lib/ai/files";
+import { emailEnabled, inviteEmail, sendEmail } from "@/lib/email";
+import { accentFor } from "@/lib/journey";
 import { MODELS } from "@/lib/ai/models";
 import { ventureAccess } from "@/lib/access";
 import { parseBlocks, type Responses } from "@/lib/blocks";
@@ -138,30 +140,53 @@ function readPermissions(formData: FormData) {
 }
 
 export async function inviteCollaborator(formData: FormData) {
-  const { supabase } = await requireOwner();
+  const { supabase, profile } = await requireOwner();
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const ventureId = String(formData.get("venture_id") ?? "");
   if (!email || !ventureId) return;
   const admin = createAdminClient();
+  const h = await headers();
+  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
 
-  let { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
+  // A one-time join link made without Supabase's own (unbranded, rate-limited) email.
+  // New people get an invite link; people who have never signed in (for example from an
+  // older invite) get a fresh sign-in link; people already using the app just get access.
+  const { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
+  let userId = existing?.id as string | undefined;
   let link: string | null = null;
-  if (!existing) {
-    // Make the account and a one-time join link without sending an email, so Supabase's
-    // hourly email limit can't block it. Fleur sends the link to the person herself.
+  const next = encodeURIComponent("/settings?welcome=1");
+  if (!userId) {
     const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email });
     if (error || !data.user) throw new Error(error?.message ?? "Could not create the invitation.");
-    existing = { id: data.user.id };
-    const h = await headers();
-    const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
-    link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=invite&next=/settings`;
+    userId = data.user.id;
+    link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=invite&next=${next}`;
+  } else {
+    const { data: u } = await admin.auth.admin.getUserById(userId);
+    if (!u.user?.last_sign_in_at) {
+      const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+      if (error) throw new Error(error.message);
+      link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=email&next=${next}`;
+    }
   }
   const { error } = await supabase
     .from("venture_members")
-    .upsert({ venture_id: ventureId, user_id: existing.id, permissions: readPermissions(formData) });
+    .upsert({ venture_id: ventureId, user_id: userId, permissions: readPermissions(formData) });
   if (error) throw new Error("Could not add them to the venture.");
+
+  let emailed = false;
+  if (link && emailEnabled()) {
+    const { data: v } = await admin.from("ventures").select("id,name,brand_color").eq("id", ventureId).single();
+    if (v) {
+      const inviter = (profile.full_name ?? "Fleur").split(" ")[0];
+      const mail = inviteEmail({ ventureName: v.name, accent: accentFor(v), inviter, link, siteUrl: origin });
+      await sendEmail(email, mail.subject, mail.html, `${v.name} via Parterre`);
+      emailed = true;
+    }
+  }
   const jar = await cookies();
-  jar.set("invite_result", JSON.stringify({ email, link }), { httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/settings" });
+  jar.set("invite_result", JSON.stringify({ email, link: emailed ? null : link, emailed }), {
+    httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/settings",
+  });
   revalidatePath("/settings");
 }
 

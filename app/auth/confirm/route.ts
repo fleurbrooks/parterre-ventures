@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   if (token_hash && type) {
     const supabase = await createClient();
     const { error } = await supabase.auth.verifyOtp({ type, token_hash });
-    if (!error) return NextResponse.redirect(new URL(safeNext + (type === "invite" ? "?welcome=1" : ""), url.origin));
+    if (!error) return NextResponse.redirect(new URL(safeNext, url.origin));
   }
   return NextResponse.redirect(new URL("/login?problem=link", url.origin));
 }

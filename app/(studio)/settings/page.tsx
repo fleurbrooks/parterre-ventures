@@ -44,7 +44,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const { supabase, profile } = await requireProfile();
   const { pw, welcome } = await searchParams;
   const jar = await cookies();
-  let invite: { email: string; link: string | null } | null = null;
+  let invite: { email: string; link: string | null; emailed?: boolean } | null = null;
   try {
     invite = jar.get("invite_result") ? JSON.parse(jar.get("invite_result")!.value) : null;
   } catch {}
@@ -181,8 +181,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <p className="small muted">It works once. When they open it they're signed in, land on their venture settings and choose a password. Text or email it to them yourself.</p>
                 <CopyLink link={invite.link} />
               </>
+            ) : invite.emailed ? (
+              <p className="note" style={{ fontSize: 22 }}>Invitation emailed to {invite.email}, branded with the venture.</p>
             ) : (
-              <p className="note" style={{ fontSize: 22 }}>{invite.email} already has an account and now has access. They'll see it next time they sign in.</p>
+              <p className="note" style={{ fontSize: 22 }}>{invite.email} already uses the app and now has access. They'll see it next time they sign in.</p>
             )}
           </div>
         )}
