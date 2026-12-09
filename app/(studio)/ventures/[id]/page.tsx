@@ -7,6 +7,8 @@ import { dismissSuggestion, exploreSuggestion, postMessage } from "@/app/actions
 import { ApprovalCard, type Approval } from "@/components/ApprovalCard";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { StageBar } from "@/components/StageBar";
+import { MessageBlocks, type Msg } from "@/components/Message";
+import { parseBlocks, type Responses } from "@/lib/blocks";
 
 export const maxDuration = 300;
 
@@ -29,7 +31,7 @@ export default async function Journey({ params }: { params: Promise<{ id: string
   const seeTasks = access.can("tasks", "view");
   const canTalk = access.can("conversation", "edit") && v.status !== "archived";
 
-  const [tasksRes, apprRes, suggRes, delsRes] = await Promise.all([
+  const [tasksRes, apprRes, suggRes, delsRes, asksRes] = await Promise.all([
     seeTasks
       ? supabase.from("tasks").select("id,title,detail,owner_label,status,updated_at").eq("venture_id", id).order("position").order("created_at")
       : Promise.resolve({ data: [] as Task[] }),
@@ -40,7 +42,23 @@ export default async function Journey({ params }: { params: Promise<{ id: string
     access.can("deliverables", "view")
       ? supabase.from("deliverables").select("id,title,created_at").eq("venture_id", id).order("created_at", { ascending: false }).limit(4)
       : Promise.resolve({ data: [] as { id: string; title: string; created_at: string }[] }),
+    access.can("conversation", "view")
+      ? supabase
+          .from("messages")
+          .select("id,parent_id,author_type,author_id,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)")
+          .eq("venture_id", id)
+          .eq("author_type", "pm")
+          .order("created_at", { ascending: false })
+          .limit(8)
+      : Promise.resolve({ data: [] as Msg[] }),
   ]);
+  // Questions and tick-boxes from the Project Manager that still need someone.
+  const openAsks = ((asksRes.data ?? []) as unknown as Msg[]).filter((m) => {
+    const r = (m.responses ?? {}) as Responses;
+    return parseBlocks(m.blocks).some((b) =>
+      b.type === "choice" ? !r[b.id]?.chose : (r[b.id]?.checked?.length ?? 0) < b.items.length,
+    );
+  });
 
   const tasks = (tasksRes.data ?? []) as Task[];
   const me = firstName(profile).toLowerCase();
@@ -69,6 +87,18 @@ export default async function Journey({ params }: { params: Promise<{ id: string
             <p className="eyebrow">From your Project Manager</p>
             <p className="note">{note}</p>
           </section>
+
+          {openAsks.length > 0 && (
+            <section className="card ask" aria-labelledby="over">
+              <h2 id="over" className="eyebrow">Over to you</h2>
+              {openAsks.map((m) => (
+                <MessageBlocks key={m.id} m={m} canAnswer={canTalk} />
+              ))}
+              <Link href={`/ventures/${id}/conversation`} className="small">
+                Read the full update or reply in the thread
+              </Link>
+            </section>
+          )}
 
           <section className="stack" style={{ gap: 0 }} aria-labelledby="now">
             <h2 id="now" className="section-title">Working now</h2>

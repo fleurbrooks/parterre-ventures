@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runAgent, type ToolDef, type Turn, type UsageRecord } from "./llm";
+import { describeBlocks, parseBlocks, type Block, type Responses } from "@/lib/blocks";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -27,7 +28,9 @@ How you work:
 - Context: Australia (Brisbane), AUD, Australian English. Be specific and honest about what is evidence and what is assumption.
 - Lead a guided journey: the venture moves through stages (idea, pitch, validate, brand and product, launch, grow); keep the stage current with set_stage. Keep two or three tasks queued as "todo" so people always see what starts next, and the one in progress as "doing". Keep work moving without waiting on people: while a decision is pending, carry on with everything that doesn't depend on it.
 - Never tell collaborators what they can't do or see; speak to what they can do.
-- End every turn with a short message: what you did, what you're doing next (without being asked), any decision needed, and one or two suggestions worth exploring.`;
+- End every turn with a short, warm message in plain markdown (short paragraphs, a few bullets at most, no headings): what you did, what you're doing next (without being asked) and anything you need. Keep it under about 120 words; detail belongs in deliverables.
+- Never write questions or to-do lists as text in your message. Put each question with clear answers in ask_choice (people answer with one tap) and anything people should tick off in add_checklist. Questions with no fixed answers can stay in the text; people reply in a thread under your message.
+- Answers people give (ticked items, choices, thread replies) appear in the conversation; act on them.`;
 
 const TOOLS: ToolDef[] = [
   {
@@ -110,6 +113,32 @@ const TOOLS: ToolDef[] = [
         consequences: { type: "string", description: "What approving unlocks and any risk." },
       },
       required: ["title", "detail", "est_cost_aud", "consequences"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "ask_choice",
+    description: "Ask one question that people answer with a single tap. Shown as buttons under your message. Use for decisions with 2-4 clear options.",
+    input_schema: {
+      type: "object",
+      properties: {
+        question: { type: "string" },
+        options: { type: "array", items: { type: "string" }, description: "2 to 4 short options." },
+      },
+      required: ["question", "options"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_checklist",
+    description: "Attach a short tick-box list to your message: things people should do, check or confirm. Shown as checkboxes they can tick.",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        items: { type: "array", items: { type: "string" }, description: "2 to 7 short items." },
+      },
+      required: ["title", "items"],
       additionalProperties: false,
     },
   },
@@ -231,11 +260,12 @@ async function buildContext(admin: Admin, ventureId: string) {
 async function loadTurns(admin: Admin, ventureId: string): Promise<Turn[]> {
   const { data } = await admin
     .from("messages")
-    .select("author_type,agent_name,body,created_at,profiles:author_id(full_name,email)")
+    .select("id,parent_id,author_type,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)")
     .eq("venture_id", ventureId)
     .order("created_at", { ascending: false })
-    .limit(30);
+    .limit(40);
   const rows = (data ?? []).reverse();
+  const byId = new Map(rows.map((m) => [m.id, m]));
   const turns: Turn[] = [];
   for (const m of rows) {
     const role: Turn["role"] = m.author_type === "user" ? "user" : "assistant";
@@ -245,7 +275,10 @@ async function loadTurns(admin: Admin, ventureId: string): Promise<Turn[]> {
           (m.profiles as { email?: string } | null)?.email ??
           "Founder")
         : null;
-    const text = who ? `${who}: ${m.body}` : m.body;
+    const parent = m.parent_id ? byId.get(m.parent_id) : null;
+    const threadNote = m.parent_id ? ` (replying in the thread under "${String(parent?.body ?? "an earlier message").slice(0, 80)}…")` : "";
+    const extras = parseBlocks(m.blocks).length ? `\n${describeBlocks(parseBlocks(m.blocks), (m.responses ?? {}) as Responses)}` : "";
+    const text = (who ? `${who}${threadNote}: ${m.body}` : m.body) + extras;
     const last = turns[turns.length - 1];
     if (last && last.role === role) last.text += `\n\n${text}`;
     else turns.push({ role, text });
@@ -291,6 +324,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
     if (!turns.length) return;
 
     const onUsage = usageRecorder(admin, ventureId, "project-manager");
+    const blocks: Block[] = [];
 
     const execute = async (name: string, input: Record<string, unknown>): Promise<string> => {
       const s = (k: string) => String(input[k] ?? "");
@@ -359,6 +393,18 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
           await log(`Consulted ${key} specialist`);
           return r.refused ? "The specialist declined this brief." : r.text || "(no output)";
         }
+        case "ask_choice": {
+          const options = (Array.isArray(input.options) ? input.options : []).map(String).filter(Boolean).slice(0, 4);
+          if (options.length < 2) return "Give 2 to 4 options.";
+          blocks.push({ id: crypto.randomUUID().slice(0, 8), type: "choice", question: s("question"), options });
+          return "Question added under your message.";
+        }
+        case "add_checklist": {
+          const items = (Array.isArray(input.items) ? input.items : []).map(String).filter(Boolean).slice(0, 7);
+          if (!items.length) return "Give at least one item.";
+          blocks.push({ id: crypto.randomUUID().slice(0, 8), type: "checklist", title: s("title"), items });
+          return "Checklist added under your message.";
+        }
         case "suggest_lesson":
           await admin.from("library_items").insert({ title: s("title"), body: s("body"), source_note: s("source_note"), approved: false });
           return "Lesson suggested for the Studio library.";
@@ -382,7 +428,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
     const body = result.refused
       ? "I couldn't help with that request. Could you rephrase it or tell me more about what you need?"
       : result.text || "Done. The details are in the tasks and deliverables.";
-    await admin.from("messages").insert({ venture_id: ventureId, author_type: "pm", agent_name: "Project Manager", body });
+    await admin.from("messages").insert({ venture_id: ventureId, author_type: "pm", agent_name: "Project Manager", body, blocks });
     if (opts.newVenture) await admin.from("ventures").update({ status: "active" }).eq("id", ventureId);
   } catch (e) {
     await admin.from("messages").insert({

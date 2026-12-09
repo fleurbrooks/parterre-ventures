@@ -7,6 +7,8 @@ import { requireOwner, requireProfile, MODULES, LEVELS, type Level } from "@/lib
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nameIdea, runProjectManager } from "@/lib/ai/pm";
 import { MODELS } from "@/lib/ai/models";
+import { ventureAccess } from "@/lib/access";
+import { parseBlocks, type Responses } from "@/lib/blocks";
 
 /** Capture one idea, or several (one per line), and start a Project Manager on each. */
 export async function createVentures(formData: FormData) {
@@ -216,4 +218,58 @@ export async function dismissSuggestion(id: string) {
   const { supabase } = await requireProfile();
   const { data: g } = await supabase.from("suggestions").update({ status: "dismissed" }).eq("id", id).select("venture_id").single();
   revalidatePath(g?.venture_id ? `/ventures/${g.venture_id}` : "/", "layout");
+}
+
+/** Reply in the thread under a message. The Project Manager picks it up. */
+export async function replyInThread(ventureId: string, parentId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const body = String(formData.get("body") ?? "").trim();
+  if (!body) return;
+  const { error } = await supabase
+    .from("messages")
+    .insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body, parent_id: parentId });
+  if (error) throw new Error("Could not post the reply.");
+  after(() => runProjectManager(ventureId));
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+async function loadAnswerable(messageId: string) {
+  const ctx = await requireProfile();
+  // Reading through the person's own client applies row-level security.
+  const { data: m } = await ctx.supabase.from("messages").select("id,venture_id,blocks,responses").eq("id", messageId).maybeSingle();
+  if (!m) throw new Error("Message not found.");
+  const access = await ventureAccess(ctx.supabase, ctx.profile, m.venture_id);
+  if (!access.can("conversation", "edit")) throw new Error("Not allowed.");
+  return { ...ctx, m, admin: createAdminClient(), who: ctx.profile.full_name ?? ctx.profile.email };
+}
+
+/** Tick or untick one item of a Project Manager checklist. */
+export async function toggleCheck(messageId: string, blockId: string, index: number) {
+  const { m, admin, who } = await loadAnswerable(messageId);
+  const responses = (m.responses ?? {}) as Responses;
+  const current = new Set(responses[blockId]?.checked ?? []);
+  if (current.has(index)) current.delete(index);
+  else current.add(index);
+  responses[blockId] = { ...responses[blockId], checked: [...current].sort((a, b) => a - b), by: who };
+  await admin.from("messages").update({ responses }).eq("id", messageId);
+  revalidatePath(`/ventures/${m.venture_id}`, "layout");
+}
+
+/** Answer a Project Manager question with one tap; it carries on from there. */
+export async function chooseOption(messageId: string, blockId: string, option: string) {
+  const { m, admin, who, profile } = await loadAnswerable(messageId);
+  const block = parseBlocks(m.blocks).find((b) => b.id === blockId);
+  if (!block || block.type !== "choice" || !block.options.includes(option)) throw new Error("Unknown option.");
+  const responses = (m.responses ?? {}) as Responses;
+  responses[blockId] = { chose: option, by: who };
+  await admin.from("messages").update({ responses }).eq("id", messageId);
+  await admin.from("messages").insert({
+    venture_id: m.venture_id,
+    author_type: "user",
+    author_id: profile.id,
+    parent_id: messageId,
+    body: `${block.question} → ${option}`,
+  });
+  after(() => runProjectManager(m.venture_id));
+  revalidatePath(`/ventures/${m.venture_id}`, "layout");
 }
