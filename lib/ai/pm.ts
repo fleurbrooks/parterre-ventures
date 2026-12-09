@@ -25,15 +25,40 @@ How you work:
 - Where judgement or sign-off from a qualified professional (accountant, lawyer, chemist, engineer, regulator) is needed, say so and prepare a short brief for them.
 - When something you learned would help other ventures, record it with suggest_lesson, stripped of names, prices, supplier terms and anything private.
 - Context: Australia (Brisbane), AUD, Australian English. Be specific and honest about what is evidence and what is assumption.
-- Lead a guided journey: the venture moves through stages (idea, pitch, validate, brand and product, launch, grow). Keep work moving without waiting on people: while a decision is pending, carry on with everything that doesn't depend on it.
+- Lead a guided journey: the venture moves through stages (idea, pitch, validate, brand and product, launch, grow); keep the stage current with set_stage. Keep two or three tasks queued as "todo" so people always see what starts next, and the one in progress as "doing". Keep work moving without waiting on people: while a decision is pending, carry on with everything that doesn't depend on it.
 - Never tell collaborators what they can't do or see; speak to what they can do.
 - End every turn with a short message: what you did, what you're doing next (without being asked), any decision needed, and one or two suggestions worth exploring.`;
 
 const TOOLS: ToolDef[] = [
   {
     name: "set_headline",
-    description: "Set the one-sentence 'what matters now' shown at the top of the venture home.",
-    input_schema: { type: "object", properties: { headline: { type: "string" } }, required: ["headline"], additionalProperties: false },
+    description: "Update the venture home: a one-sentence 'what matters now' headline, and a short note in your own voice (1-3 sentences, warm and specific) saying where things stand and what you're doing next.",
+    input_schema: {
+      type: "object",
+      properties: { headline: { type: "string" }, note: { type: "string" } },
+      required: ["headline", "note"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "set_stage",
+    description: "Move the venture to a journey stage when the work there has genuinely started.",
+    input_schema: {
+      type: "object",
+      properties: { stage: { type: "string", enum: ["idea", "pitch", "validate", "brand", "launch", "grow"] } },
+      required: ["stage"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_suggestion",
+    description: "Add an idea worth exploring (an opportunity, a test, a partner, an angle). Shown under 'Worth exploring'; people can choose to explore it with you. Keep the list short: two to four open at a time.",
+    input_schema: {
+      type: "object",
+      properties: { title: { type: "string" }, detail: { type: "string", description: "One or two sentences on why." } },
+      required: ["title", "detail"],
+      additionalProperties: false,
+    },
   },
   {
     name: "create_task",
@@ -169,18 +194,19 @@ export async function nameIdea(idea: string): Promise<{ name: string; one_liner:
 }
 
 async function buildContext(admin: Admin, ventureId: string) {
-  const [{ data: v }, { data: tasks }, { data: dels }, { data: appr }, { data: lessons }] = await Promise.all([
+  const [{ data: v }, { data: tasks }, { data: dels }, { data: appr }, { data: lessons }, { data: sugg }] = await Promise.all([
     admin.from("ventures").select("*").eq("id", ventureId).single(),
     admin.from("tasks").select("id,title,status,owner_label").eq("venture_id", ventureId).neq("status", "done").order("created_at"),
     admin.from("deliverables").select("title,kind,created_at").eq("venture_id", ventureId).order("created_at", { ascending: false }).limit(15),
     admin.from("approvals").select("title,status,est_cost_aud").eq("venture_id", ventureId).order("created_at", { ascending: false }).limit(15),
     admin.from("library_items").select("title,body").eq("approved", true).order("created_at", { ascending: false }).limit(10),
+    admin.from("suggestions").select("title,status").eq("venture_id", ventureId).neq("status", "dismissed").limit(10),
   ]);
   if (!v) throw new Error("Venture not found");
   const lines = [
     `# Venture: ${v.name}`,
     v.one_liner ? `One-liner: ${v.one_liner}` : "",
-    `Status: ${v.status}`,
+    `Status: ${v.status}. Journey stage: ${v.stage ?? "idea"} (stages: idea, pitch, validate, brand, launch, grow)`,
     `Founder's original idea (her words): ${v.original_idea}`,
     v.headline ? `Current headline: ${v.headline}` : "",
     "",
@@ -192,6 +218,9 @@ async function buildContext(admin: Admin, ventureId: string) {
     "",
     "## Approvals",
     ...(appr?.length ? appr.map((a) => `- ${a.title}: ${a.status}${a.est_cost_aud ? `, A$${a.est_cost_aud}` : ""}`) : ["- none"]),
+    "",
+    "## Worth exploring (open suggestions)",
+    ...(sugg?.length ? sugg.map((g) => `- [${g.status}] ${g.title}`) : ["- none"]),
     "",
     "## Studio library (approved, de-identified lessons from other ventures; check their assumptions still apply)",
     ...(lessons?.length ? lessons.map((l) => `- ${l.title}: ${l.body}`) : ["- none yet"]),
@@ -255,7 +284,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
       turns = [
         {
           role: "user",
-          text: `Fleur has added a new idea: "${venture.original_idea}". Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Add the first three steps as tasks, set the headline, and reply briefly. Do not propose spending yet unless it is essential.`,
+          text: `Fleur has added a new idea: "${venture.original_idea}". Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Set the stage to "pitch", add the first three steps as tasks (the first one "doing"), set the headline and note, add one or two suggestions worth exploring, and reply briefly. Do not propose spending yet unless it is essential.`,
         },
       ];
     }
@@ -267,8 +296,18 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
       const s = (k: string) => String(input[k] ?? "");
       switch (name) {
         case "set_headline":
-          await admin.from("ventures").update({ headline: s("headline"), updated_at: new Date().toISOString() }).eq("id", ventureId);
-          return "Headline set.";
+          await admin
+            .from("ventures")
+            .update({ headline: s("headline"), pm_note: s("note") || null, updated_at: new Date().toISOString() })
+            .eq("id", ventureId);
+          return "Headline and note set.";
+        case "set_stage":
+          await admin.from("ventures").update({ stage: s("stage"), updated_at: new Date().toISOString() }).eq("id", ventureId);
+          await log(`Moved to the ${s("stage")} stage`);
+          return "Stage set.";
+        case "add_suggestion":
+          await admin.from("suggestions").insert({ venture_id: ventureId, title: s("title"), detail: s("detail") || null });
+          return "Suggestion added.";
         case "create_task": {
           const { data } = await admin
             .from("tasks")

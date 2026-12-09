@@ -1,55 +1,53 @@
 import Link from "next/link";
 import { requireProfile } from "@/lib/auth";
+import { accentFor, firstName } from "@/lib/journey";
 import { Logo } from "@/components/Logo";
-import { SideShell } from "@/components/SideShell";
-import { SideNav } from "@/components/SideNav";
+import { SiteSwitcher } from "@/components/SiteSwitcher";
 import { signOut } from "@/app/actions";
 
 export default async function StudioLayout({ children }: { children: React.ReactNode }) {
   const { supabase, profile } = await requireProfile();
-  const [{ data: ventures }, { count: pending }] = await Promise.all([
-    supabase.from("ventures").select("id,name,status,pm_busy").neq("status", "archived").order("created_at"),
-    supabase.from("approvals").select("id", { count: "exact", head: true }).eq("status", "pending"),
+  // Row-level security returns only the ventures this person belongs to.
+  const [{ data: ventures }, { data: pending }] = await Promise.all([
+    supabase.from("ventures").select("id,name,brand_color,pm_busy,status").neq("status", "archived").order("created_at"),
+    supabase.from("approvals").select("venture_id").eq("status", "pending"),
   ]);
+  const waiting = new Set((pending ?? []).map((p) => p.venture_id));
+  const sites = (ventures ?? []).map((v) => ({
+    id: v.id,
+    name: v.name,
+    accent: accentFor(v),
+    hint: waiting.has(v.id) && profile.is_owner ? "Ready for you" : v.status === "paused" ? "Resting" : "Working",
+  }));
+  const studioLabel = profile.is_owner ? "Studio" : sites.length > 1 ? "All your projects" : null;
 
-  const side = (
+  return (
     <>
-      <Link href="/" className="brand">
-        <Logo size={30} />
-        <span>Parterre</span>
-      </Link>
-      <div>
-        <p className="label">Ventures</p>
-        <nav aria-label="Ventures">
-          {(ventures ?? []).map((v) => (
-            <SideNav key={v.id} href={`/ventures/${v.id}`}>
-              <span>{v.name}</span>
-              <span className={`dot${v.pm_busy ? " busy" : ""}`} title={v.pm_busy ? "Project Manager working" : v.status} />
-            </SideNav>
-          ))}
-        </nav>
-      </div>
-      <div>
-        <p className="label">Studio</p>
-        <nav aria-label="Studio">
-          <SideNav href="/">Portfolio</SideNav>
-          {profile.is_owner && <SideNav href="/ideas/new">New idea</SideNav>}
-          <SideNav href="/approvals">
-            <span>Approvals</span>
-            {!!pending && <span className="count">{pending}</span>}
-          </SideNav>
-          {profile.is_owner && <SideNav href="/library">Library</SideNav>}
-          <SideNav href="/settings">Settings</SideNav>
-        </nav>
-      </div>
-      <form action={signOut} style={{ marginTop: "auto", padding: "0 12px" }}>
-        <p className="small" style={{ opacity: 0.85, marginBottom: 8 }}>{profile.full_name ?? profile.email}</p>
-        <button className="btn ghost" style={{ color: "var(--ivory)", borderColor: "rgba(255,255,255,0.35)", width: "100%" }}>
-          Sign out
-        </button>
-      </form>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link href="/" className="wordmark" aria-label="Parterre home">
+            <Logo size={26} light={false} />
+            <span>Parterre</span>
+          </Link>
+          <SiteSwitcher sites={sites} studioLabel={studioLabel} />
+          <details className="menu" style={{ marginLeft: "auto" }}>
+            <summary className="avatar" aria-label="Your account">
+              {firstName(profile).slice(0, 1).toUpperCase()}
+            </summary>
+            <div className="sheet right">
+              <p className="small muted" style={{ padding: "8px 12px 4px" }}>{profile.full_name ?? profile.email}</p>
+              <Link href="/approvals">Approvals</Link>
+              {profile.is_owner && <Link href="/library">Studio library</Link>}
+              <Link href="/settings">Settings</Link>
+              <hr />
+              <form action={signOut}>
+                <button>Sign out</button>
+              </form>
+            </div>
+          </details>
+        </div>
+      </header>
+      <main className="page">{children}</main>
     </>
   );
-
-  return <SideShell side={side}>{children}</SideShell>;
 }

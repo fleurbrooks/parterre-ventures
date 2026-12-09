@@ -44,7 +44,8 @@ export async function postMessage(ventureId: string, formData: FormData) {
     .insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body });
   if (error) throw new Error("You don't have permission to post in this venture.");
   after(() => runProjectManager(ventureId));
-  revalidatePath(`/ventures/${ventureId}`);
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+  if (formData.get("go") === "conversation") redirect(`/ventures/${ventureId}/conversation`);
 }
 
 export async function proposeAction(ventureId: string, formData: FormData) {
@@ -59,7 +60,7 @@ export async function proposeAction(ventureId: string, formData: FormData) {
     proposed_by: profile.id,
   });
   if (error) throw new Error("You don't have permission to propose in this venture.");
-  revalidatePath(`/ventures/${ventureId}`);
+  revalidatePath(`/ventures/${ventureId}`, "layout");
 }
 
 export async function decideApproval(approvalId: string, decision: "approved" | "declined" | "question", formData: FormData) {
@@ -86,20 +87,20 @@ export async function decideApproval(approvalId: string, decision: "approved" | 
   after(() => runProjectManager(a.venture_id));
   revalidatePath("/");
   revalidatePath("/approvals");
-  revalidatePath(`/ventures/${a.venture_id}`);
+  revalidatePath(`/ventures/${a.venture_id}`, "layout");
 }
 
 export async function setVentureStatus(ventureId: string, status: string) {
   const { supabase } = await requireOwner();
   await supabase.from("ventures").update({ status, updated_at: new Date().toISOString() }).eq("id", ventureId);
   revalidatePath("/");
-  revalidatePath(`/ventures/${ventureId}`);
+  revalidatePath(`/ventures/${ventureId}`, "layout");
 }
 
 export async function setTaskStatus(ventureId: string, taskId: string, status: string) {
   const { supabase } = await requireProfile();
   await supabase.from("tasks").update({ status, updated_at: new Date().toISOString() }).eq("id", taskId);
-  revalidatePath(`/ventures/${ventureId}`);
+  revalidatePath(`/ventures/${ventureId}`, "layout");
 }
 
 export async function updateStudioSettings(formData: FormData) {
@@ -189,4 +190,30 @@ export async function signOut() {
   const { supabase } = await requireProfile();
   await supabase.auth.signOut();
   redirect("/login");
+}
+
+/** "Explore this": hand a suggestion to the Project Manager, who picks it up straight away. */
+export async function exploreSuggestion(id: string) {
+  const { supabase, profile } = await requireProfile();
+  const { data: g, error } = await supabase
+    .from("suggestions")
+    .update({ status: "exploring" })
+    .eq("id", id)
+    .select("venture_id,title")
+    .single();
+  if (error || !g) throw new Error("Could not open that suggestion.");
+  if (g.venture_id) {
+    await supabase
+      .from("messages")
+      .insert({ venture_id: g.venture_id, author_type: "user", author_id: profile.id, body: `Let's explore this: ${g.title}` });
+    after(() => runProjectManager(g.venture_id!));
+    revalidatePath(`/ventures/${g.venture_id}`, "layout");
+  }
+  revalidatePath("/");
+}
+
+export async function dismissSuggestion(id: string) {
+  const { supabase } = await requireProfile();
+  const { data: g } = await supabase.from("suggestions").update({ status: "dismissed" }).eq("id", id).select("venture_id").single();
+  revalidatePath(g?.venture_id ? `/ventures/${g.venture_id}` : "/", "layout");
 }

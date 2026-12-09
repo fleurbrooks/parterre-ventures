@@ -1,95 +1,177 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
-import { STATUS_LABEL, usd } from "@/lib/format";
+import { aud, usd } from "@/lib/format";
+import { accentFor, firstName, greeting } from "@/lib/journey";
+import { dismissSuggestion, exploreSuggestion } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { StageBar } from "@/components/StageBar";
 
-export const metadata = { title: "Portfolio" };
+export const metadata = { title: "Studio" };
 
 function monthStart() {
   const d = new Date();
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString();
 }
 
-export default async function Portfolio() {
+const weekAgo = () => new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+
+export default async function StudioHome() {
   const { supabase, profile } = await requireProfile();
-  const [{ data: ventures }, { data: pending }, { data: usage }, { data: settings }] = await Promise.all([
-    supabase.from("ventures").select("*").neq("status", "archived").order("created_at"),
-    supabase.from("approvals").select("id,venture_id,title,est_cost_aud").eq("status", "pending"),
-    supabase.from("ai_usage").select("venture_id,cost_usd").gte("created_at", monthStart()),
-    supabase.from("studio_settings").select("monthly_ai_cap_usd").eq("id", 1).maybeSingle(),
+  const { data: ventures } = await supabase.from("ventures").select("*").neq("status", "archived").order("created_at");
+  const list = ventures ?? [];
+  // A collaborator on a single venture goes straight to its site.
+  if (!profile.is_owner && list.length === 1) redirect(`/ventures/${list[0].id}`);
+
+  const [{ data: pending }, { data: doing }, { data: done }, { data: dels }, { data: sugg }, { data: usage }, { data: settings }] = await Promise.all([
+    supabase.from("approvals").select("id,venture_id,title,est_cost_aud").eq("status", "pending").order("created_at"),
+    supabase.from("tasks").select("venture_id,title").eq("status", "doing").order("updated_at", { ascending: false }),
+    supabase.from("tasks").select("id,venture_id,title,updated_at").eq("status", "done").gte("updated_at", weekAgo()).order("updated_at", { ascending: false }).limit(8),
+    supabase.from("deliverables").select("id,venture_id,title,created_at").gte("created_at", weekAgo()).order("created_at", { ascending: false }).limit(8),
+    supabase.from("suggestions").select("id,venture_id,title,detail,source").eq("status", "open").order("created_at", { ascending: false }).limit(3),
+    profile.is_owner ? supabase.from("ai_usage").select("cost_usd").gte("created_at", monthStart()) : Promise.resolve({ data: null }),
+    profile.is_owner ? supabase.from("studio_settings").select("monthly_ai_cap_usd").eq("id", 1).maybeSingle() : Promise.resolve({ data: null }),
   ]);
-  const spend = new Map<string, number>();
-  let total = 0;
-  for (const u of usage ?? []) {
-    total += Number(u.cost_usd);
-    if (u.venture_id) spend.set(u.venture_id, (spend.get(u.venture_id) ?? 0) + Number(u.cost_usd));
-  }
-  const pendingBy = new Map<string, number>();
-  for (const p of pending ?? []) pendingBy.set(p.venture_id, (pendingBy.get(p.venture_id) ?? 0) + 1);
-  const anyBusy = (ventures ?? []).some((v) => v.pm_busy);
+
+  const byId = new Map(list.map((v) => [v.id, v]));
+  const nowFor = new Map<string, string>();
+  for (const t of doing ?? []) if (!nowFor.has(t.venture_id)) nowFor.set(t.venture_id, t.title);
+  // Approvals this person can decide (RLS shows a collaborator only their own ventures').
+  const { data: mine } = profile.is_owner
+    ? { data: null }
+    : await supabase.from("venture_members").select("venture_id,permissions").eq("user_id", profile.id);
+  const decides = (vid: string) =>
+    profile.is_owner || !!mine?.some((m) => m.venture_id === vid && (m.permissions as Record<string, string>)?.approvals === "edit");
+  const forYou = (pending ?? []).filter((a) => decides(a.venture_id));
+  const finished = [
+    ...(dels ?? []).map((d) => ({ key: `d${d.id}`, vid: d.venture_id, title: d.title, at: d.created_at, href: `/ventures/${d.venture_id}/deliverables/${d.id}` })),
+    ...(done ?? []).map((t) => ({ key: `t${t.id}`, vid: t.venture_id, title: t.title, at: t.updated_at, href: `/ventures/${t.venture_id}` })),
+  ]
+    .filter((x) => byId.has(x.vid))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 6);
+  const moving = list.filter((v) => v.status !== "paused").length;
+  const spend = usage ? usage.reduce((s: number, r: { cost_usd: number }) => s + Number(r.cost_usd), 0) : null;
+  const summary = [
+    moving ? `${moving} ${moving === 1 ? "venture" : "ventures"} moving` : "Nothing running yet",
+    forYou.length ? `${forYou.length} small ${forYou.length === 1 ? "decision" : "decisions"} ready for you` : "nothing waiting on you",
+  ].join(", ");
 
   return (
     <>
-      <AutoRefresh active={anyBusy} />
-      <div className="spread">
-        <div className="stack" style={{ gap: 4 }}>
-          <p className="eyebrow">Portfolio</p>
-          <h1>{profile.is_owner ? "Your ventures" : "Your projects"}</h1>
+      <AutoRefresh active={list.some((v) => v.pm_busy)} />
+      <section className="spread" style={{ alignItems: "flex-end" }}>
+        <div className="stack" style={{ gap: 10 }}>
+          <h1>
+            {greeting()}, {firstName(profile)}.
+          </h1>
+          <p className="lede">{summary}.</p>
         </div>
         {profile.is_owner && (
           <Link href="/ideas/new" className="btn">
-            Add ideas
+            Add an idea
           </Link>
+        )}
+      </section>
+
+      {forYou.length > 0 && (
+        <section className="stack" style={{ gap: 0 }} aria-labelledby="foryou">
+          <h2 id="foryou" className="section-title">For you</h2>
+          <div className="rows">
+            {forYou.map((a) => {
+              const v = byId.get(a.venture_id);
+              return (
+                <Link key={a.id} href={`/ventures/${a.venture_id}`}>
+                  <span className="swatch" style={{ background: v ? accentFor(v) : undefined }} />
+                  <span>
+                    {a.title}
+                    <span className="sub">{v?.name}</span>
+                  </span>
+                  <span className="meta">{a.est_cost_aud ? aud(Number(a.est_cost_aud)) : "No cost"}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="stack" style={{ gap: 16 }} aria-labelledby="ventures">
+        <h2 id="ventures" className="section-title">{profile.is_owner ? "Your ventures" : "Your projects"}</h2>
+        {list.length === 0 ? (
+          <div className="card wash">
+            <p className="note">
+              {profile.is_owner ? "Add your ideas, one line each, and a Project Manager starts on every one straight away." : "Your projects will appear here."}
+            </p>
+          </div>
+        ) : (
+          <div className="grid">
+            {list.map((v) => (
+              <Link key={v.id} href={`/ventures/${v.id}`} className="card venture-card" style={{ ["--accent" as string]: accentFor(v) }}>
+                <div className="row" style={{ gap: 10 }}>
+                  <span className="swatch" />
+                  <span className="eyebrow">{v.status === "paused" ? "Resting" : v.one_liner ?? "Venture"}</span>
+                </div>
+                <h3>{v.name}</h3>
+                <StageBar stage={v.stage} mini />
+                <p>{v.headline ?? (v.pm_busy ? "The pitch is being written." : "Ready for the next step.")}</p>
+                <p className="row small muted" style={{ gap: 8, marginTop: "auto" }}>
+                  <span className={`dot${v.pm_busy ? " live" : ""}`} />
+                  {v.pm_busy ? "Working now" : nowFor.get(v.id) ? `Working now · ${nowFor.get(v.id)}` : "Up to date"}
+                </p>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="two">
+        {finished.length > 0 ? (
+          <section className="stack" style={{ gap: 0 }} aria-labelledby="done">
+            <h2 id="done" className="section-title">Done this week</h2>
+            <div className="rows">
+              {finished.map((x) => (
+                <Link key={x.key} href={x.href}>
+                  <span className="swatch" style={{ background: accentFor(byId.get(x.vid)!) }} />
+                  <span>{x.title}</span>
+                  <span className="meta">{byId.get(x.vid)?.name}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <div />
+        )}
+
+        {(sugg ?? []).length > 0 && (
+          <section className="card wash" aria-labelledby="explore">
+            <h2 id="explore" className="eyebrow">Worth exploring</h2>
+            {(sugg ?? []).map((g) => (
+              <div key={g.id} className="stack" style={{ gap: 6 }}>
+                <p className="note" style={{ fontSize: 22 }}>{g.title}</p>
+                <p className="small muted">
+                  {g.venture_id ? byId.get(g.venture_id)?.name : "From the Studio Mentor"}
+                  {g.detail ? ` · ${g.detail}` : ""}
+                </p>
+                <form className="row" style={{ gap: 4 }}>
+                  <button className="btn quiet" style={{ paddingLeft: 0 }} formAction={exploreSuggestion.bind(null, g.id)}>
+                    Explore this
+                  </button>
+                  <button className="btn quiet" style={{ color: "var(--muted)" }} formAction={dismissSuggestion.bind(null, g.id)}>
+                    Not now
+                  </button>
+                </form>
+              </div>
+            ))}
+          </section>
         )}
       </div>
 
-      {profile.is_owner && (
-        <div className="row small muted">
-          <span>
-            AI spend this month: <strong style={{ color: "var(--ink)" }}>{usd(total)}</strong>
-            {settings && <> of {usd(Number(settings.monthly_ai_cap_usd))} cap</>}
-          </span>
-          {!!pending?.length && (
-            <Link href="/approvals" className="pill terra">
-              {pending.length} waiting for your approval
-            </Link>
-          )}
-        </div>
-      )}
-
-      {!ventures?.length ? (
-        <div className="card wash">
-          <h2>No ventures yet</h2>
-          <p>{profile.is_owner ? "Add your ideas, one line each, and a Project Manager starts on each one." : "Fleur hasn't added you to a venture yet."}</p>
-        </div>
-      ) : (
-        <div className="grid">
-          {ventures.map((v) => {
-            const s = spend.get(v.id) ?? 0;
-            const cap = Number(v.monthly_ai_cap_usd);
-            return (
-              <Link key={v.id} href={`/ventures/${v.id}`} className="card" style={v.brand_color ? { borderTop: `4px solid ${v.brand_color}` } : undefined}>
-                <div className="spread">
-                  <h2>{v.name}</h2>
-                  <span className={`pill${v.status === "paused" ? " terra" : ""}`}>{v.pm_busy ? "Working…" : STATUS_LABEL[v.status]}</span>
-                </div>
-                {v.one_liner && <p className="muted small">{v.one_liner}</p>}
-                <p style={{ fontWeight: 600 }}>{v.headline ?? (v.pm_busy ? "The Project Manager is writing the pitch." : "Nothing new yet.")}</p>
-                {pendingBy.get(v.id) && <span className="pill terra">{pendingBy.get(v.id)} to approve</span>}
-                {profile.is_owner && (
-                  <div className="stack" style={{ gap: 4 }}>
-                    <div className={`bar${s >= cap ? " over" : ""}`}>
-                      <span style={{ width: `${Math.min(100, (s / cap) * 100)}%` }} />
-                    </div>
-                    <p className="small muted">
-                      {usd(s)} of {usd(cap)} this month
-                    </p>
-                  </div>
-                )}
-              </Link>
-            );
-          })}
-        </div>
+      {spend !== null && (
+        <p className="small muted">
+          AI this month: {usd(spend)}
+          {settings ? ` of ${usd(Number(settings.monthly_ai_cap_usd))}` : ""}. Each venture has its own cap in{" "}
+          <Link href="/settings">Settings</Link>.
+        </p>
       )}
     </>
   );

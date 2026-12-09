@@ -19,7 +19,7 @@ export default async function Deliverable({ params }: { params: Promise<{ id: st
   return (
     <>
       <div className="spread no-print">
-        <Link href={`/ventures/${id}`}>← {v.name}</Link>
+        <Link href={`/ventures/${id}/work`}>← All documents</Link>
         <PrintButton />
       </div>
       <article className="doc">
