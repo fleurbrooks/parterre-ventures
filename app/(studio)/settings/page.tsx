@@ -17,9 +17,9 @@ function PermissionSelects({ current }: { current?: Partial<Record<Module, Level
               <th scope="row">{MODULE_LABELS[m]}</th>
               <td>
                 <select name={`perm:${m}`} defaultValue={current?.[m] ?? (m === "costs" ? "none" : m === "deliverables" ? "view" : m === "approvals" ? "propose" : "edit")} aria-label={`${MODULE_LABELS[m]} access`}>
-                  {LEVELS.filter((l) => m !== "approvals" || l !== "edit").map((l) => (
+                  {LEVELS.map((l) => (
                     <option key={l} value={l}>
-                      {LEVEL_LABEL[l]}
+                      {m === "approvals" && l === "edit" ? "Approve" : LEVEL_LABEL[l]}
                     </option>
                   ))}
                 </select>
@@ -119,7 +119,7 @@ export default async function Settings() {
       <section className="card stack">
         <h2>Collaborators</h2>
         <p className="muted small">
-          Collaborators see only the ventures you add them to, and only the parts you allow. They can propose spending or outside actions; only you can approve.
+          Collaborators see only the ventures you add them to, and only the parts you allow. Set Approvals to Approve to let someone approve spending and outside actions in that venture.
         </p>
         {(members ?? []).map((m) => {
           const p = m.profiles as unknown as { full_name: string | null; email: string } | null;

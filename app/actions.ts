@@ -63,7 +63,7 @@ export async function proposeAction(ventureId: string, formData: FormData) {
 }
 
 export async function decideApproval(approvalId: string, decision: "approved" | "declined" | "question", formData: FormData) {
-  const { supabase, profile } = await requireOwner();
+  const { supabase, profile } = await requireProfile();
   const note = String(formData.get("note") ?? "").trim() || null;
   const { data: a, error } = await supabase
     .from("approvals")
@@ -72,6 +72,7 @@ export async function decideApproval(approvalId: string, decision: "approved" | 
     .select("venture_id,title")
     .single();
   if (error || !a) throw new Error("Could not record the decision.");
+  const actor = profile.full_name ?? profile.email;
 
   const verb = decision === "approved" ? "approved" : decision === "declined" ? "declined" : "has a question about";
   const admin = createAdminClient();
@@ -81,7 +82,7 @@ export async function decideApproval(approvalId: string, decision: "approved" | 
     author_id: profile.id,
     body: `I ${verb} "${a.title}".${note ? ` ${note}` : ""}`,
   });
-  await admin.from("activity").insert({ venture_id: a.venture_id, actor_label: "Fleur", action: `${verb} ${a.title}` });
+  await admin.from("activity").insert({ venture_id: a.venture_id, actor_label: actor, action: `${verb} ${a.title}` });
   after(() => runProjectManager(a.venture_id));
   revalidatePath("/");
   revalidatePath("/approvals");

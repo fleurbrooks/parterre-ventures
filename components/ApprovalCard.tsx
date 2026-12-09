@@ -13,11 +13,11 @@ export interface Approval {
   proposer?: { full_name: string | null; email: string } | null;
 }
 
-export function ApprovalCard({ a, isOwner }: { a: Approval; isOwner: boolean }) {
+export function ApprovalCard({ a, canDecide }: { a: Approval; canDecide: boolean }) {
   const who = a.proposed_by_type === "pm" ? "Project Manager" : (a.proposer?.full_name ?? a.proposer?.email ?? "A collaborator");
   return (
     <div className="card gate">
-      <p className="eyebrow">Needs Fleur&apos;s approval{a.ventures ? ` · ${a.ventures.name}` : ""}</p>
+      <p className="eyebrow">{canDecide ? "For your approval" : "Proposed"}{a.ventures ? ` · ${a.ventures.name}` : ""}</p>
       <h3>{a.title}</h3>
       {a.detail && <p style={{ whiteSpace: "pre-wrap" }}>{a.detail}</p>}
       <p className="small muted">
@@ -25,7 +25,7 @@ export function ApprovalCard({ a, isOwner }: { a: Approval; isOwner: boolean }) 
         {a.est_cost_aud ? <strong style={{ color: "var(--ink)" }}>Cost {aud(Number(a.est_cost_aud))}.</strong> : "No cost."}
       </p>
       {a.consequences && <p className="small">{a.consequences}</p>}
-      {isOwner ? (
+      {canDecide ? (
         <form className="stack" style={{ gap: 8 }}>
           <input name="note" placeholder="Note or question (optional)" aria-label="Note or question" />
           <div className="row">
@@ -34,9 +34,7 @@ export function ApprovalCard({ a, isOwner }: { a: Approval; isOwner: boolean }) 
             <button className="btn ghost" formAction={decideApproval.bind(null, a.id, "declined")}>Decline</button>
           </div>
         </form>
-      ) : (
-        <p className="small muted">Waiting for Fleur.</p>
-      )}
+      ) : null}
     </div>
   );
 }

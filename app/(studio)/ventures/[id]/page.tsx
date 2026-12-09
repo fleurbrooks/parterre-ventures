@@ -89,7 +89,7 @@ export default async function VenturePage({ params }: { params: Promise<{ id: st
       {!!appr.data?.length && (
         <div className="stack">
           {(appr.data as Approval[]).map((a) => (
-            <ApprovalCard key={a.id} a={a} isOwner={access.isOwner} />
+            <ApprovalCard key={a.id} a={a} canDecide={access.can("approvals", "edit")} />
           ))}
         </div>
       )}
@@ -132,9 +132,7 @@ export default async function VenturePage({ params }: { params: Promise<{ id: st
                 </form>
               )}
             </>
-          ) : (
-            <p className="muted">You don&apos;t have access to the conversation in this venture.</p>
-          )}
+          ) : null}
         </section>
 
         <aside className="stack">
@@ -201,7 +199,7 @@ export default async function VenturePage({ params }: { params: Promise<{ id: st
                   <input name="consequences" />
                 </label>
                 <div>
-                  <SubmitButton>Send to Fleur</SubmitButton>
+                  <SubmitButton>Send for approval</SubmitButton>
                 </div>
               </form>
             </details>

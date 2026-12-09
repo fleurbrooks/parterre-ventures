@@ -20,15 +20,17 @@ export default async function Approvals() {
       .order("decided_at", { ascending: false })
       .limit(30),
   ]);
+  const { data: mine } = await supabase.from("venture_members").select("venture_id,permissions").eq("user_id", profile.id);
+  const approverOf = new Set((mine ?? []).filter((m) => (m.permissions as Record<string, string>)?.approvals === "edit").map((m) => m.venture_id));
   return (
     <>
       <div className="stack" style={{ gap: 4 }}>
         <p className="eyebrow">Approvals</p>
-        <h1>{pending?.length ? `${pending.length} waiting for ${profile.is_owner ? "you" : "Fleur"}` : "Nothing waiting"}</h1>
-        <p className="muted">Spending, publishing, contacting anyone outside and changing access all wait here for Fleur. Nothing happens until she approves.</p>
+        <h1>{pending?.length ? `${pending.length} waiting` : "Nothing waiting"}</h1>
+        <p className="muted">Spending, publishing, contacting anyone outside and changing access wait here until they're approved. Work carries on meanwhile.</p>
       </div>
       <div className="grid">
-        {(pending as Approval[] | null)?.map((a) => <ApprovalCard key={a.id} a={a} isOwner={profile.is_owner} />)}
+        {(pending as Approval[] | null)?.map((a) => <ApprovalCard key={a.id} a={a} canDecide={profile.is_owner || approverOf.has((a as unknown as { venture_id: string }).venture_id)} />)}
       </div>
       {!!decided?.length && (
         <section className="card">
