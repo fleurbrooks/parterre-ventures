@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Fleur's venture studio",
     start_url: "/",
     display: "standalone",
-    background_color: "#F7F5EF",
-    theme_color: "#2F4A3A",
+    background_color: "#FBFCFB",
+    theme_color: "#2F6B67",
     icons: [
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },

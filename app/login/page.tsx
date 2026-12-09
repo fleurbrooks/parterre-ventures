@@ -14,7 +14,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 20 }}>
       <div className="card" style={{ width: "100%", maxWidth: 420, gap: 18, padding: 28 }}>
         <div className="row">
-          <Logo size={40} light={false} />
+          <Logo size={44} />
           <div>
             <h1 style={{ fontSize: 30 }}>Parterre</h1>
             <p className="eyebrow">Ventures</p>
@@ -22,7 +22,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </div>
         <p className="muted">Sign in with your email. We&apos;ll send you a link; open it on this device.</p>
         {problem && PROBLEMS[problem] && (
-          <p role="alert" style={{ color: "#8a4526" }}>
+          <p role="alert" style={{ color: "var(--alert)" }}>
             {PROBLEMS[problem]}
           </p>
         )}

@@ -71,7 +71,7 @@ export function LoginForm() {
         {usePassword ? "Email me a link instead" : "Use a password instead"}
       </button>
       {state === "error" && (
-        <p role="alert" style={{ color: "#8a4526" }}>
+        <p role="alert" style={{ color: "var(--alert)" }}>
           {error}
         </p>
       )}

@@ -1,14 +1,20 @@
-export function Logo({ size = 28, light = true }: { size?: number; light?: boolean }) {
-  const a = light ? "#F7F5EF" : "#2F4A3A";
-  const c = light ? "#2F4A3A" : "#F7F5EF";
+import { BRAND } from "@/lib/brand";
+
+/** The garden-plan mark: a parterre seen from above inside a round glass dome. */
+export function Logo({ size = 28, reversed = false }: { size?: number; reversed?: boolean }) {
+  const main = reversed ? "#FFFFFF" : BRAND.teal;
+  const soft = reversed ? "#7FA8A3" : BRAND.tealSoft;
+  const centre = reversed ? BRAND.teal : BRAND.paper;
+  const seed = reversed ? "#D9C29C" : BRAND.brass;
   return (
     <svg width={size} height={size} viewBox="0 0 132 132" aria-hidden="true">
-      <rect x="10" y="10" width="50" height="50" rx="10" fill={a} />
-      <rect x="72" y="10" width="50" height="50" rx="10" fill="#A9B8A0" />
-      <rect x="10" y="72" width="50" height="50" rx="10" fill="#A9B8A0" />
-      <rect x="72" y="72" width="50" height="50" rx="10" fill={a} />
-      <circle cx="66" cy="66" r="16" fill={c} />
-      <circle cx="66" cy="66" r="9" fill="#B8643F" />
+      <circle cx="66" cy="66" r="58" fill="none" stroke={main} strokeWidth={size < 32 ? 8 : 5} />
+      <circle cx="66" cy="44" r="18" fill={main} />
+      <circle cx="88" cy="66" r="18" fill={soft} />
+      <circle cx="66" cy="88" r="18" fill={main} />
+      <circle cx="44" cy="66" r="18" fill={soft} />
+      <circle cx="66" cy="66" r="10" fill={centre} />
+      <circle cx="66" cy="66" r="5.5" fill={seed} />
     </svg>
   );
 }

@@ -26,7 +26,7 @@ export default async function StudioLayout({ children }: { children: React.React
       <header className="topbar">
         <div className="topbar-inner">
           <Link href="/" className="wordmark" aria-label="Parterre home">
-            <Logo size={26} light={false} />
+            <Logo size={28} />
             <span>Parterre</span>
           </Link>
           <SiteSwitcher sites={sites} studioLabel={studioLabel} />

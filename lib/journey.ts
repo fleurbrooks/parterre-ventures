@@ -14,7 +14,7 @@ export function stageIndex(stage: string | null | undefined) {
 }
 
 /** Each venture site carries its own accent; these are used until a brand colour is set. */
-const ACCENTS = ["#7A3B3B", "#5E6B3A", "#1F5560", "#8A5A2B", "#3D2346", "#2C4FA3", "#6B4E71", "#2F4A3A"];
+const ACCENTS = ["#7A3B3B", "#5E6B3A", "#1F5560", "#8A5A2B", "#3D2346", "#2C4FA3", "#6B4E71", "#2F6B67"];
 
 export function accentFor(v: { id: string; brand_color?: string | null }) {
   if (v.brand_color && /^#[0-9a-f]{6}$/i.test(v.brand_color)) return v.brand_color;

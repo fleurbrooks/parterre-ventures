@@ -20,7 +20,7 @@ export function SiteSwitcher({ sites, studioLabel }: { sites: SiteLink[]; studio
   const currentId = path.match(/^\/ventures\/([^/]+)/)?.[1];
   const current = sites.find((s) => s.id === currentId);
   const label = current?.name ?? studioLabel ?? "Your projects";
-  const accent = current?.accent ?? "#2F4A3A";
+  const accent = current?.accent ?? "#2F6B67";
 
   return (
     <details className="menu" ref={ref}>
@@ -35,7 +35,7 @@ export function SiteSwitcher({ sites, studioLabel }: { sites: SiteLink[]; studio
         {studioLabel && (
           <>
             <Link href="/" aria-current={!current ? "page" : undefined}>
-              <span className="swatch" style={{ background: "#2F4A3A" }} />
+              <span className="swatch" style={{ background: "#2F6B67" }} />
               <span className="site-name">{studioLabel}</span>
               {!current && <span className="hint">Here</span>}
             </Link>
