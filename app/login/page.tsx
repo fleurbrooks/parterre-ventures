@@ -5,6 +5,7 @@ export const metadata = { title: "Sign in" };
 
 const PROBLEMS: Record<string, string> = {
   setup: "You're signed in, but the database setup hasn't run. Run setup.sql in Supabase's SQL editor, then sign in again.",
+  link: "That link has expired or was already used. Ask Fleur for a new one, or sign in below.",
   profile: "You're signed in, but your profile couldn't be created. Check the Supabase keys in Vercel, then sign in again.",
 };
 

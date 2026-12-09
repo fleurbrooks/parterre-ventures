@@ -2,6 +2,7 @@
 
 import { after } from "next/server";
 import { redirect } from "next/navigation";
+import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { requireOwner, requireProfile, MODULES, LEVELS, type Level } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -143,17 +144,33 @@ export async function inviteCollaborator(formData: FormData) {
   const admin = createAdminClient();
 
   let { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
+  let link: string | null = null;
   if (!existing) {
-    const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
-      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback`,
-    });
-    if (error) throw new Error(error.message);
+    // Make the account and a one-time join link without sending an email, so Supabase's
+    // hourly email limit can't block it. Fleur sends the link to the person herself.
+    const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email });
+    if (error || !data.user) throw new Error(error?.message ?? "Could not create the invitation.");
     existing = { id: data.user.id };
+    const h = await headers();
+    const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+    link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=invite&next=/settings`;
   }
-  await supabase
+  const { error } = await supabase
     .from("venture_members")
     .upsert({ venture_id: ventureId, user_id: existing.id, permissions: readPermissions(formData) });
+  if (error) throw new Error("Could not add them to the venture.");
+  const jar = await cookies();
+  jar.set("invite_result", JSON.stringify({ email, link }), { httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/settings" });
   revalidatePath("/settings");
+}
+
+/** Set or change your own password, so you can sign in without waiting for an email. */
+export async function setPassword(formData: FormData) {
+  const { supabase } = await requireProfile();
+  const password = String(formData.get("password") ?? "");
+  if (password.length < 8) redirect("/settings?pw=short");
+  const { error } = await supabase.auth.updateUser({ password });
+  redirect(error ? "/settings?pw=error" : "/settings?pw=ok");
 }
 
 export async function updateMember(ventureId: string, userId: string, formData: FormData) {

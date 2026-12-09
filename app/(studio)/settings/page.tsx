@@ -1,6 +1,8 @@
 import { requireProfile, MODULES, LEVELS, MODULE_LABELS, type Level, type Module } from "@/lib/auth";
 import { MODELS, TIER_LABELS, providerAvailable, type Tier } from "@/lib/ai/models";
-import { inviteCollaborator, removeMember, updateMember, updateName, updateStudioSettings } from "@/app/actions";
+import { cookies } from "next/headers";
+import { inviteCollaborator, removeMember, setPassword, updateMember, updateName, updateStudioSettings } from "@/app/actions";
+import { CopyLink } from "@/components/CopyLink";
 import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Settings" };
@@ -32,8 +34,35 @@ function PermissionSelects({ current }: { current?: Partial<Record<Module, Level
   );
 }
 
-export default async function Settings() {
+const PW_MESSAGE: Record<string, string> = {
+  ok: "Password saved. You can now sign in with it.",
+  short: "Use at least 8 characters.",
+  error: "That password couldn't be saved. Try a longer one.",
+};
+
+export default async function Settings({ searchParams }: { searchParams: Promise<{ pw?: string; welcome?: string }> }) {
   const { supabase, profile } = await requireProfile();
+  const { pw, welcome } = await searchParams;
+  const jar = await cookies();
+  let invite: { email: string; link: string | null } | null = null;
+  try {
+    invite = jar.get("invite_result") ? JSON.parse(jar.get("invite_result")!.value) : null;
+  } catch {}
+
+  const passwordForm = (
+    <form action={setPassword} className="card stack" style={{ maxWidth: 520 }}>
+      <h2>{welcome ? "Welcome. Choose a password" : "Your password"}</h2>
+      <p className="small muted">So you can sign in any time without waiting for an email.</p>
+      <label>
+        New password
+        <input name="password" type="password" minLength={8} required autoComplete="new-password" />
+      </label>
+      {pw && PW_MESSAGE[pw] && <p role="status" className="small">{PW_MESSAGE[pw]}</p>}
+      <div>
+        <SubmitButton>Save password</SubmitButton>
+      </div>
+    </form>
+  );
 
   const nameForm = (
     <form action={updateName} className="card stack" style={{ maxWidth: 520 }}>
@@ -52,7 +81,9 @@ export default async function Settings() {
     return (
       <>
         <h1>Settings</h1>
+        {welcome ? passwordForm : null}
         {nameForm}
+        {welcome ? null : passwordForm}
       </>
     );
   }
@@ -142,6 +173,19 @@ export default async function Settings() {
           );
         })}
 
+        {invite && (
+          <div className="card wash" role="status">
+            {invite.link ? (
+              <>
+                <p className="note" style={{ fontSize: 22 }}>Send this join link to {invite.email}.</p>
+                <p className="small muted">It works once. When they open it they're signed in, land on their venture settings and choose a password. Text or email it to them yourself.</p>
+                <CopyLink link={invite.link} />
+              </>
+            ) : (
+              <p className="note" style={{ fontSize: 22 }}>{invite.email} already has an account and now has access. They'll see it next time they sign in.</p>
+            )}
+          </div>
+        )}
         <form action={inviteCollaborator} className="stack">
           <h3>Add someone to a venture</h3>
           <div className="grid">
@@ -168,6 +212,7 @@ export default async function Settings() {
       </section>
 
       {nameForm}
+      {passwordForm}
     </>
   );
 }
