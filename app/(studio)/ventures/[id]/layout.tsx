@@ -24,6 +24,7 @@ export default async function VentureSite({ children, params }: { children: Reac
     { href: base, label: "Journey", exact: true },
     ...(access.can("conversation", "view") ? [{ href: `${base}/conversation`, label: "Conversation" }] : []),
     ...(access.can("tasks", "view") || access.can("deliverables", "view") ? [{ href: `${base}/work`, label: "Work" }] : []),
+    ...(access.can("deliverables", "view") ? [{ href: `${base}/files`, label: "Files" }] : []),
   ];
 
   return (

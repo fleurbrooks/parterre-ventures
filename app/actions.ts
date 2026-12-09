@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { requireOwner, requireProfile, MODULES, LEVELS, type Level } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nameIdea, runProjectManager } from "@/lib/ai/pm";
+import { summariseFile } from "@/lib/ai/files";
 import { MODELS } from "@/lib/ai/models";
 import { ventureAccess } from "@/lib/access";
 import { parseBlocks, type Responses } from "@/lib/blocks";
@@ -289,4 +290,77 @@ export async function chooseOption(messageId: string, blockId: string, option: s
   });
   after(() => runProjectManager(m.venture_id));
   revalidatePath(`/ventures/${m.venture_id}`, "layout");
+}
+
+export interface UploadedFile {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+/** Record files uploaded straight to storage from the browser, then have them read. */
+export async function recordUploads(ventureId: string, files: UploadedFile[], note: string, tellPm: boolean) {
+  const { supabase, profile } = await requireProfile();
+  const clean = files.filter((f) => f.path.startsWith(`${ventureId}/`)).slice(0, 20);
+  if (!clean.length) return;
+  const { data, error } = await supabase
+    .from("venture_files")
+    .insert(
+      clean.map((f) => ({
+        venture_id: ventureId,
+        kind: "file",
+        name: f.name.slice(0, 200),
+        storage_path: f.path,
+        mime: f.mime || null,
+        size_bytes: f.size,
+        note: note.trim() || null,
+        added_by: profile.id,
+      })),
+    )
+    .select("id,name");
+  if (error || !data) throw new Error("Could not save the files.");
+  if (tellPm) {
+    await supabase.from("messages").insert({
+      venture_id: ventureId,
+      author_type: "user",
+      author_id: profile.id,
+      body: `Added ${data.length === 1 ? "a file" : `${data.length} files`}: ${data.map((d) => d.name).join(", ")}${note.trim() ? `\n\n${note.trim()}` : ""}`,
+    });
+  }
+  after(async () => {
+    await Promise.all(data.map((d) => summariseFile(d.id).catch(() => undefined)));
+    if (tellPm) await runProjectManager(ventureId);
+  });
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/** Save a reference link (a website, competitor, supplier, article, inspiration). */
+export async function addLink(ventureId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  let url = String(formData.get("url") ?? "").trim();
+  if (!url) return;
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  try {
+    new URL(url);
+  } catch {
+    throw new Error("That doesn't look like a web address.");
+  }
+  const note = String(formData.get("note") ?? "").trim() || null;
+  const name = String(formData.get("name") ?? "").trim() || new URL(url).hostname.replace(/^www\./, "");
+  const { error } = await supabase
+    .from("venture_files")
+    .insert({ venture_id: ventureId, kind: "link", name, url, note, added_by: profile.id });
+  if (error) throw new Error("Could not save the link.");
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+export async function removeFile(fileId: string) {
+  const { supabase } = await requireProfile();
+  const { data: f } = await supabase.from("venture_files").select("venture_id,storage_path").eq("id", fileId).maybeSingle();
+  if (!f) return;
+  const { error } = await supabase.from("venture_files").delete().eq("id", fileId);
+  if (error) throw new Error("Could not remove it.");
+  if (f.storage_path) await supabase.storage.from("venture-files").remove([f.storage_path]);
+  revalidatePath(`/ventures/${f.venture_id}`, "layout");
 }

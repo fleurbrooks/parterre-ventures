@@ -5,6 +5,7 @@ import { postMessage } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { MessageCard, type Msg } from "@/components/Message";
 import { SubmitButton } from "@/components/SubmitButton";
+import { Uploader } from "@/components/Uploader";
 
 export const maxDuration = 300;
 
@@ -43,6 +44,11 @@ export default async function Conversation({ params }: { params: Promise<{ id: s
           </p>
         )}
       </div>
+      {canAnswer && (
+        <div style={{ maxWidth: 780 }} className="no-print">
+          <Uploader ventureId={id} compact />
+        </div>
+      )}
       {canAnswer && (
         <form action={postMessage.bind(null, id)} className="stack no-print" style={{ maxWidth: 780 }}>
           <label>

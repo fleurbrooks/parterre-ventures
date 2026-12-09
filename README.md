@@ -21,7 +21,7 @@ Next.js (App Router) on Vercel · Supabase (Postgres, auth, row-level security) 
 
 ## Setup
 
-1. **Supabase**: create a project in the Sydney region. In the SQL editor, run `supabase/migrations/0001_init.sql` after replacing `OWNER_EMAIL_HERE` with Fleur's email, then `0002_delegated_approvals.sql`, `0003_journey.sql` and `0004_api_grants.sql` in order. Under Authentication, set the Site URL to the app address and add `<site>/auth/callback` to the redirect URLs. Invite Fleur's email under Authentication › Users.
+1. **Supabase**: create a project in the Sydney region. In the SQL editor, run `supabase/migrations/0001_init.sql` after replacing `OWNER_EMAIL_HERE` with Fleur's email, then `0002_delegated_approvals.sql`, `0003_journey.sql`, `0004_api_grants.sql`, `0005_threads_and_checklists.sql` and `0006_files.sql` in order. Under Authentication, set the Site URL to the app address and add `<site>/auth/callback` to the redirect URLs. Invite Fleur's email under Authentication › Users.
 2. **Vercel**: import this repository, add the variables from `.env.example`, and deploy. Add the domain `parterreventures.com` under Domains and follow the DNS instructions at VentraIP.
 3. **AI keys**: `ANTHROPIC_API_KEY` from the Anthropic Console (set a monthly spend limit there too). `OPENAI_API_KEY` is optional.
 

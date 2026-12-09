@@ -223,13 +223,14 @@ export async function nameIdea(idea: string): Promise<{ name: string; one_liner:
 }
 
 async function buildContext(admin: Admin, ventureId: string) {
-  const [{ data: v }, { data: tasks }, { data: dels }, { data: appr }, { data: lessons }, { data: sugg }] = await Promise.all([
+  const [{ data: v }, { data: tasks }, { data: dels }, { data: appr }, { data: lessons }, { data: sugg }, { data: files }] = await Promise.all([
     admin.from("ventures").select("*").eq("id", ventureId).single(),
     admin.from("tasks").select("id,title,status,owner_label").eq("venture_id", ventureId).neq("status", "done").order("created_at"),
     admin.from("deliverables").select("title,kind,created_at").eq("venture_id", ventureId).order("created_at", { ascending: false }).limit(15),
     admin.from("approvals").select("title,status,est_cost_aud").eq("venture_id", ventureId).order("created_at", { ascending: false }).limit(15),
     admin.from("library_items").select("title,body").eq("approved", true).order("created_at", { ascending: false }).limit(10),
     admin.from("suggestions").select("title,status").eq("venture_id", ventureId).neq("status", "dismissed").limit(10),
+    admin.from("venture_files").select("kind,name,url,note,summary,created_at").eq("venture_id", ventureId).order("created_at", { ascending: false }).limit(25),
   ]);
   if (!v) throw new Error("Venture not found");
   const lines = [
@@ -247,6 +248,15 @@ async function buildContext(admin: Admin, ventureId: string) {
     "",
     "## Approvals",
     ...(appr?.length ? appr.map((a) => `- ${a.title}: ${a.status}${a.est_cost_aud ? `, A$${a.est_cost_aud}` : ""}`) : ["- none"]),
+    "",
+    "## Files and reference links people added (newest first)",
+    ...(files?.length
+      ? files.map((f) =>
+          f.kind === "link"
+            ? `- Link: ${f.name} <${f.url}>${f.note ? ` (note: ${f.note})` : ""}`
+            : `- File: ${f.name}${f.note ? ` (note: ${f.note})` : ""}${f.summary ? `\n  What it contains: ${f.summary.replace(/\n+/g, " ")}` : " (still being read)"}`,
+        )
+      : ["- none"]),
     "",
     "## Worth exploring (open suggestions)",
     ...(sugg?.length ? sugg.map((g) => `- [${g.status}] ${g.title}`) : ["- none"]),
