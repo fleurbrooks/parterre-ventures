@@ -348,3 +348,12 @@ button.milestone:hover { border-color: var(--line-strong); }
 .fold.day .fold-body .messages { max-width: none; }
 .fold .fold-sub { overflow: hidden; text-overflow: ellipsis; }
 .fold.day[open] .fold-sub { display: none; }
+
+/* Manage ventures */
+.manage-card { gap: 16px; }
+.manage-option { border-top: 1px solid var(--line); padding-top: 14px; }
+.manage-option > summary { cursor: pointer; color: var(--accent); font-weight: 500; list-style: none; }
+.manage-option > summary::-webkit-details-marker { display: none; }
+.manage-option > summary::after { content: " ›"; }
+.manage-option[open] > summary::after { content: " ⌄"; }
+.manage-option.danger > summary { color: var(--alert); }

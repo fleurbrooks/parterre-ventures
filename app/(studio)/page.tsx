@@ -96,7 +96,14 @@ export default async function StudioHome() {
       )}
 
       <section className="stack" style={{ gap: 16 }} aria-labelledby="ventures">
-        <h2 id="ventures" className="section-title">{profile.is_owner ? "Your ventures" : "Your projects"}</h2>
+        <div className="spread" style={{ alignItems: "baseline" }}>
+          <h2 id="ventures" className="section-title">{profile.is_owner ? "Your ventures" : "Your projects"}</h2>
+          {profile.is_owner && (
+            <Link href="/manage" className="small">
+              Restart, archive or delete
+            </Link>
+          )}
+        </div>
         {list.length === 0 ? (
           <div className="card wash">
             <p className="note">

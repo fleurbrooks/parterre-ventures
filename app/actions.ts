@@ -99,9 +99,70 @@ export async function decideApproval(approvalId: string, decision: "approved" | 
 
 export async function setVentureStatus(ventureId: string, status: string) {
   const { supabase } = await requireOwner();
+  if (!["active", "paused", "archived"].includes(status)) return;
   await supabase.from("ventures").update({ status, updated_at: new Date().toISOString() }).eq("id", ventureId);
-  revalidatePath("/");
+  revalidatePath("/", "layout");
   revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/**
+ * Start a venture again from a new brief. Its files and links stay; its steps, conversation,
+ * documents, suggestions, milestones and open proposals are cleared, and the Project Manager
+ * writes a fresh pitch from the new brief and the files.
+ */
+export async function restartVenture(ventureId: string, formData: FormData) {
+  await requireOwner();
+  const brief = String(formData.get("brief") ?? "").trim();
+  if (!brief) return;
+  const name = String(formData.get("name") ?? "").trim();
+  const keepDocs = formData.get("keep_docs") === "on";
+  const admin = createAdminClient();
+  const { data: v } = await admin.from("ventures").select("id,name").eq("id", ventureId).maybeSingle();
+  if (!v) throw new Error("Venture not found.");
+  const clear = (table: string) => admin.from(table).delete().eq("venture_id", ventureId);
+  await Promise.all([
+    clear("messages"),
+    clear("tasks"),
+    clear("suggestions"),
+    clear("milestones"), // table added with the guided home; harmless if absent
+    admin.from("approvals").delete().eq("venture_id", ventureId).eq("status", "pending"),
+    keepDocs ? Promise.resolve() : clear("deliverables"),
+  ]);
+  await admin
+    .from("ventures")
+    .update({
+      ...(name ? { name } : {}),
+      original_idea: brief,
+      stage: "idea",
+      headline: null,
+      pm_note: null,
+      status: "pitching",
+      pm_busy: true,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", ventureId);
+  await admin.from("activity").insert({ venture_id: ventureId, actor_label: "Fleur", action: "Restarted with a new brief" });
+  after(() => runProjectManager(ventureId, { newVenture: true }));
+  revalidatePath("/", "layout");
+  redirect(`/ventures/${ventureId}`);
+}
+
+/** Delete a venture for good: its steps, conversation, documents and uploaded files. */
+export async function deleteVenture(ventureId: string, formData: FormData) {
+  await requireOwner();
+  const admin = createAdminClient();
+  const { data: v } = await admin.from("ventures").select("id,name").eq("id", ventureId).maybeSingle();
+  if (!v) redirect("/manage");
+  if (String(formData.get("confirm") ?? "").trim().toLowerCase() !== String(v.name).trim().toLowerCase()) {
+    redirect(`/manage?problem=confirm&v=${ventureId}#v-${ventureId}`);
+  }
+  const { data: files } = await admin.from("venture_files").select("storage_path").eq("venture_id", ventureId).not("storage_path", "is", null);
+  const paths = (files ?? []).map((f) => f.storage_path as string).filter(Boolean);
+  if (paths.length) await admin.storage.from("venture-files").remove(paths);
+  const { error } = await admin.from("ventures").delete().eq("id", ventureId);
+  if (error) throw new Error("Could not delete the venture.");
+  revalidatePath("/", "layout");
+  redirect(`/manage?deleted=${encodeURIComponent(v.name)}`);
 }
 
 export async function setTaskStatus(ventureId: string, taskId: string, status: string) {

@@ -148,7 +148,7 @@ export default async function Work({ params }: { params: Promise<{ id: string }>
             ) : (
               <button className="btn ghost" formAction={setVentureStatus.bind(null, id, "paused")}>Pause (stops AI spend)</button>
             )}
-            <button className="btn quiet" formAction={setVentureStatus.bind(null, id, "archived")}>Archive</button>
+            <Link className="btn quiet" href={`/manage#v-${id}`}>Restart, archive or delete</Link>
           </form>
         )}
       </aside>
