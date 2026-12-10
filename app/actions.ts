@@ -48,10 +48,11 @@ export async function postMessage(ventureId: string, formData: FormData) {
   const { error } = await supabase
     .from("messages")
     .insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body });
-  if (error) throw new Error("You don't have permission to post in this venture.");
+  if (error) redirect(`/ventures/${ventureId}/conversation?problem=send`);
   after(() => runProjectManager(ventureId));
   revalidatePath(`/ventures/${ventureId}`, "layout");
-  if (formData.get("go") === "conversation") redirect(`/ventures/${ventureId}/conversation`);
+  // Always land on the conversation, with the message in view and a clear "sent" note.
+  redirect(`/ventures/${ventureId}/conversation?sent=1#sent`);
 }
 
 export async function proposeAction(ventureId: string, formData: FormData) {
@@ -128,9 +129,10 @@ export async function commentOnTask(ventureId: string, taskId: string, formData:
   const { error } = await supabase
     .from("messages")
     .insert({ venture_id: ventureId, task_id: taskId, author_type: "user", author_id: profile.id, body });
-  if (error) throw new Error("Could not post the comment.");
+  if (error) redirect(`/ventures/${ventureId}/work/${taskId}?problem=send`);
   after(() => runProjectManager(ventureId, { taskId }));
   revalidatePath(`/ventures/${ventureId}`, "layout");
+  redirect(`/ventures/${ventureId}/work/${taskId}?sent=1#sent`);
 }
 
 /** Edit a step's title, brief or owner directly. */

@@ -8,6 +8,7 @@ import { commentOnTask, setTaskStatus, updateTask } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { MessageCard, type Msg } from "@/components/Message";
 import { SubmitButton } from "@/components/SubmitButton";
+import { DraftText, SentConfirmed } from "@/components/Draft";
 
 export const maxDuration = 300;
 
@@ -21,8 +22,15 @@ const STEPS: { status: string; label: string }[] = [
 const norm = (s: string) => (s === "waiting" ? "todo" : s);
 
 /** One step of work: its brief, where it stands, and a discussion with the Project Manager. */
-export default async function Step({ params }: { params: Promise<{ id: string; taskId: string }> }) {
+export default async function Step({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string; taskId: string }>;
+  searchParams: Promise<{ sent?: string; problem?: string }>;
+}) {
   const { id, taskId } = await params;
+  const { sent, problem } = await searchParams;
   const { supabase, profile } = await requireProfile();
   const access = await ventureAccess(supabase, profile, id);
   if (!access.can("tasks", "view")) notFound();
@@ -52,7 +60,7 @@ export default async function Step({ params }: { params: Promise<{ id: string; t
   const top = all.filter((m) => !m.parent_id || !ids.has(m.parent_id));
   const current = norm(task.status);
   // The Project Manager is busy and the last word here is a person's, so a reply is on its way.
-  const awaiting = v.pm_busy && all.length > 0 && all[all.length - 1].author_type === "user";
+  const awaiting = (v.pm_busy || !!sent) && all.length > 0 && all[all.length - 1].author_type === "user";
 
   return (
     <>
@@ -124,17 +132,30 @@ export default async function Step({ params }: { params: Promise<{ id: string; t
                 {top.map((m) => (
                   <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canTalk} />
                 ))}
-                {awaiting && (
+                {awaiting && !sent && (
                   <p className="row small muted" style={{ gap: 10 }}>
                     <span className="dot live" /> Your Project Manager is reading this.
                   </p>
                 )}
+        {sent && (
+          <div id="sent" className="card sent-note" role="status">
+            <SentConfirmed draftKeys={[`step-${task.id}`]} />
+            <p className="eyebrow">Sent to your Project Manager</p>
+            <p>{awaiting ? "It's saved above. The reply will appear right here in this step's discussion, usually within a couple of minutes. You can leave this page; the work carries on." : "Your Project Manager has replied above."}</p>
+          </div>
+        )}
+        {problem && (
+          <div id="sent" className="card problem-note" role="alert">
+            <p className="eyebrow">Not sent yet</p>
+            <p>That didn't go through, but your text is still in the box below. Press Send again in a moment.</p>
+          </div>
+        )}
               </div>
               {canTalk && (
                 <form action={commentOnTask.bind(null, id, task.id)} className="stack no-print" style={{ maxWidth: 780 }}>
                   <label>
                     Add to the discussion
-                    <textarea name="body" required rows={3} placeholder="Feedback, a question, or a change you'd like" />
+                    <DraftText draftKey={`step-${task.id}`} name="body" required rows={3} placeholder="Feedback, a question, or a change you'd like" />
                   </label>
                   <div>
                     <SubmitButton pending="Sending…">Send</SubmitButton>

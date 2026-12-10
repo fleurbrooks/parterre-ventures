@@ -7,6 +7,7 @@ import { dismissSuggestion, exploreSuggestion, postMessage } from "@/app/actions
 import { ApprovalCard, type Approval } from "@/components/ApprovalCard";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { StageBar } from "@/components/StageBar";
+import { DraftText } from "@/components/Draft";
 import { MessageBlocks, type Msg } from "@/components/Message";
 import { parseBlocks, type Responses } from "@/lib/blocks";
 
@@ -233,8 +234,7 @@ export default async function Journey({ params }: { params: Promise<{ id: string
       {canTalk && (
         <div className="composer-wrap no-print">
           <form action={postMessage.bind(null, id)} className="composer">
-            <input type="hidden" name="go" value="conversation" />
-            <input name="body" required placeholder="Message your Project Manager" aria-label="Message your Project Manager" autoComplete="off" />
+            <DraftText draftKey={`msg-${id}`} multiline={false} name="body" required placeholder="Message your Project Manager" aria-label="Message your Project Manager" autoComplete="off" />
             <button className="btn">Send</button>
           </form>
         </div>

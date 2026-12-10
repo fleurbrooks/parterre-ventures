@@ -263,3 +263,8 @@ table.perm th, table.perm td { padding: 8px; border-bottom: 1px solid var(--line
 .edit-step > summary::-webkit-details-marker { display: none; }
 .rows a:hover span:not(.meta):not(.dot) { color: var(--accent); }
 .rows .count { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; }
+
+/* Confirmation after sending */
+.sent-note { background: var(--wash); border-color: transparent; gap: 6px; max-width: 780px; }
+.sent-note .eyebrow { color: var(--accent); }
+.problem-note { background: var(--alert-wash); border-color: transparent; gap: 6px; max-width: 780px; }
