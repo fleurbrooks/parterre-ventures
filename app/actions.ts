@@ -470,3 +470,18 @@ export async function removeFile(fileId: string) {
   if (f.storage_path) await supabase.storage.from("venture-files").remove([f.storage_path]);
   revalidatePath(`/ventures/${f.venture_id}`, "layout");
 }
+
+/** Tick a stage milestone on or off from the venture home. */
+export async function toggleMilestone(ventureId: string, milestoneId: string, done: boolean) {
+  const { supabase, profile } = await requireProfile();
+  const { data: m, error } = await supabase
+    .from("milestones")
+    .update({ done, updated_at: new Date().toISOString() })
+    .eq("id", milestoneId)
+    .eq("venture_id", ventureId)
+    .select("title")
+    .maybeSingle();
+  if (error || !m) return;
+  await supabase.from("activity").insert({ venture_id: ventureId, actor_label: profile.full_name ?? profile.email, action: `${done ? "Reached" : "Reopened"}: ${m.title}` });
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}

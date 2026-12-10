@@ -21,16 +21,16 @@ export default async function VentureSite({ children, params }: { children: Reac
   const accent = accentFor(v);
   const base = `/ventures/${id}`;
   const items = [
-    { href: base, label: "Journey", exact: true },
-    ...(access.can("conversation", "view") ? [{ href: `${base}/conversation`, label: "Conversation" }] : []),
-    ...(access.can("tasks", "view") || access.can("deliverables", "view") ? [{ href: `${base}/work`, label: "Work" }] : []),
+    { href: base, label: "Home", exact: true },
+    ...(access.can("conversation", "view") ? [{ href: `${base}/conversation`, label: "Talk to your PM" }] : []),
+    ...(access.can("tasks", "view") || access.can("deliverables", "view") ? [{ href: `${base}/work`, label: "All work" }] : []),
     ...(access.can("deliverables", "view") ? [{ href: `${base}/files`, label: "Files" }] : []),
   ];
 
   return (
     <div
       className="stack"
-      style={{ gap: 36, ["--accent" as string]: accent, ["--wash" as string]: `color-mix(in srgb, ${accent} 9%, #fff)` }}
+      style={{ gap: 36, ["--accent" as string]: accent, ["--wash" as string]: `color-mix(in srgb, ${accent} 9%, #fff)`, ["--bed-mid" as string]: `color-mix(in srgb, ${accent} 35%, #fff)`, ["--bed-soft" as string]: `color-mix(in srgb, ${accent} 12%, #fff)` }}
     >
       <header className="stack" style={{ gap: 18 }}>
         <div className="stack" style={{ gap: 8 }}>

@@ -27,6 +27,8 @@ How you work:
 - When something you learned would help other ventures, record it with suggest_lesson, stripped of names, prices, supplier terms and anything private.
 - Context: Australia (Brisbane), AUD, Australian English. Be specific and honest about what is evidence and what is assumption.
 - Lead a guided journey: the venture moves through stages (idea, pitch, validate, brand and product, launch, grow); keep the stage current with set_stage. Keep two or three tasks queued as "todo" so people always see what starts next, and the one in progress as "doing". Keep work moving without waiting on people: while a decision is pending, carry on with everything that doesn't depend on it.
+- Many founders have never built a business. Every step a person does gets a "why" in one plain sentence (no jargon) and a rough time in minutes, so the venture home can show them one clear next step. Keep the steps for people small, concrete and doable in one sitting.
+- Each stage has milestones that show what finishing it means. When a venture enters a stage (or has none for its stage), set three to six milestones for it with set_milestones, in plain words and specific to this venture. Tick them with tick_milestone as they are reached, and move to the next stage once they are all done.
 - Never tell collaborators what they can't do or see; speak to what they can do.
 - End every turn with a short, warm message in plain markdown (short paragraphs, a few bullets at most, no headings): what you did, what you're doing next (without being asked) and anything you need. Keep it under about 120 words; detail belongs in deliverables.
 - Never write questions or to-do lists as text in your message. Put each question with clear answers in ask_choice (people answer with one tap) and anything people should tick off in add_checklist. Questions with no fixed answers can stay in the text; people reply in a thread under your message.
@@ -55,6 +57,29 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "set_milestones",
+    description: "Set the milestones for a journey stage: three to six short, plain-English outcomes that together mean the stage is finished. Replaces that stage's milestones; ones with the same title keep their tick.",
+    input_schema: {
+      type: "object",
+      properties: {
+        stage: { type: "string", enum: ["idea", "pitch", "validate", "brand", "launch", "grow"] },
+        items: { type: "array", items: { type: "string" } },
+      },
+      required: ["stage", "items"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "tick_milestone",
+    description: "Mark a milestone as reached (or not).",
+    input_schema: {
+      type: "object",
+      properties: { milestone_id: { type: "string" }, done: { type: "boolean" } },
+      required: ["milestone_id", "done"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "add_suggestion",
     description: "Add an idea worth exploring (an opportunity, a test, a partner, an angle). Shown under 'Worth exploring'; people can choose to explore it with you. Keep the list short: two to four open at a time.",
     input_schema: {
@@ -73,8 +98,10 @@ const TOOLS: ToolDef[] = [
         title: { type: "string" },
         detail: { type: "string", description: "What done looks like. Empty string if obvious." },
         owner_label: { type: "string", description: "Who does it, e.g. Project Manager, Research specialist, Fleur, Adam." },
+        why: { type: "string", description: "One plain sentence on why this step matters, for someone new to business." },
+        minutes: { type: "integer", description: "Rough minutes it takes the person doing it. 0 if unknown." },
       },
-      required: ["title", "detail", "owner_label"],
+      required: ["title", "detail", "owner_label", "why", "minutes"],
       additionalProperties: false,
     },
   },
@@ -98,8 +125,10 @@ const TOOLS: ToolDef[] = [
         title: { type: "string" },
         detail: { type: "string" },
         owner_label: { type: "string" },
+        why: { type: "string" },
+        minutes: { type: "integer", description: "0 to leave unchanged." },
       },
-      required: ["task_id", "title", "detail", "owner_label"],
+      required: ["task_id", "title", "detail", "owner_label", "why", "minutes"],
       additionalProperties: false,
     },
   },
@@ -248,6 +277,8 @@ async function buildContext(admin: Admin, ventureId: string) {
     admin.from("suggestions").select("title,status").eq("venture_id", ventureId).neq("status", "dismissed").limit(10),
     admin.from("venture_files").select("kind,name,url,note,summary,created_at").eq("venture_id", ventureId).order("created_at", { ascending: false }).limit(25),
   ]);
+  // Milestones arrive with the guided-home update; before it is run the query simply finds none.
+  const { data: miles } = await admin.from("milestones").select("id,stage,title,done").eq("venture_id", ventureId).order("position");
   if (!v) throw new Error("Venture not found");
   const lines = [
     `# Venture: ${v.name}`,
@@ -258,6 +289,11 @@ async function buildContext(admin: Admin, ventureId: string) {
     "",
     "## Open tasks",
     ...(tasks?.length ? tasks.map((t) => `- [${t.status}] ${t.title} (${t.owner_label ?? "unassigned"}) id=${t.id}`) : ["- none"]),
+    "",
+    `## Milestones for the current stage (${v.stage ?? "idea"})`,
+    ...((miles ?? []).filter((m) => m.stage === (v.stage ?? "idea")).length
+      ? (miles ?? []).filter((m) => m.stage === (v.stage ?? "idea")).map((m) => `- [${m.done ? "x" : " "}] ${m.title} id=${m.id}`)
+      : ["- none yet: set them with set_milestones"]),
     "",
     "## Deliverables so far",
     ...(dels?.length ? dels.map((d) => `- ${d.title} (${d.kind})`) : ["- none"]),
@@ -360,7 +396,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
       turns = [
         {
           role: "user",
-          text: `Fleur has added a new idea: "${venture.original_idea}". Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Set the stage to "pitch", add the first three steps as tasks (the first one "doing"), set the headline and note, add one or two suggestions worth exploring, and reply briefly. Do not propose spending yet unless it is essential.`,
+          text: `Fleur has added a new idea: "${venture.original_idea}". Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Set the stage to "pitch" and set its milestones, add the first three steps as tasks (each with a plain why and rough minutes) (the first one "doing"), set the headline and note, add one or two suggestions worth exploring, and reply briefly. Do not propose spending yet unless it is essential.`,
         },
       ];
     }
@@ -382,15 +418,36 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
           await admin.from("ventures").update({ stage: s("stage"), updated_at: new Date().toISOString() }).eq("id", ventureId);
           await log(`Moved to the ${s("stage")} stage`);
           return "Stage set.";
+        case "set_milestones": {
+          const stage = s("stage");
+          const items = (Array.isArray(input.items) ? input.items : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 8);
+          const { data: old, error } = await admin.from("milestones").select("id,title,done").eq("venture_id", ventureId).eq("stage", stage);
+          if (error) return "Milestones are not available yet; carry on without them.";
+          const kept = new Map((old ?? []).map((m) => [m.title.toLowerCase(), m.done]));
+          await admin.from("milestones").delete().eq("venture_id", ventureId).eq("stage", stage);
+          if (items.length)
+            await admin.from("milestones").insert(
+              items.map((title, position) => ({ venture_id: ventureId, stage, title, position, done: kept.get(title.toLowerCase()) ?? false })),
+            );
+          return "Milestones set.";
+        }
+        case "tick_milestone": {
+          const { error } = await admin
+            .from("milestones")
+            .update({ done: input.done === true, updated_at: new Date().toISOString() })
+            .eq("id", s("milestone_id"))
+            .eq("venture_id", ventureId);
+          return error ? "Could not tick that milestone." : "Milestone updated.";
+        }
         case "add_suggestion":
           await admin.from("suggestions").insert({ venture_id: ventureId, title: s("title"), detail: s("detail") || null });
           return "Suggestion added.";
         case "create_task": {
-          const { data } = await admin
-            .from("tasks")
-            .insert({ venture_id: ventureId, title: s("title"), detail: s("detail") || null, owner_label: s("owner_label") })
-            .select("id")
-            .single();
+          const row = { venture_id: ventureId, title: s("title"), detail: s("detail") || null, owner_label: s("owner_label") };
+          const extra = { why: s("why").trim() || null, minutes: Number(input.minutes) > 0 ? Math.round(Number(input.minutes)) : null };
+          let { data, error } = await admin.from("tasks").insert({ ...row, ...extra }).select("id").single();
+          // Before the guided-home update is run there are no why/minutes columns.
+          if (error) ({ data } = await admin.from("tasks").insert(row).select("id").single());
           return `Task created id=${data?.id}`;
         }
         case "update_task":
@@ -403,7 +460,11 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
         case "revise_task": {
           const patch: Record<string, string> = { updated_at: new Date().toISOString() };
           for (const k of ["title", "detail", "owner_label"]) if (s(k).trim()) patch[k] = s(k).trim();
-          await admin.from("tasks").update(patch).eq("id", s("task_id")).eq("venture_id", ventureId);
+          const extra: Record<string, string | number> = {};
+          if (s("why").trim()) extra.why = s("why").trim();
+          if (Number(input.minutes) > 0) extra.minutes = Math.round(Number(input.minutes));
+          const { error } = await admin.from("tasks").update({ ...patch, ...extra }).eq("id", s("task_id")).eq("venture_id", ventureId);
+          if (error) await admin.from("tasks").update(patch).eq("id", s("task_id")).eq("venture_id", ventureId);
           return "Task revised.";
         }
         case "save_deliverable": {
