@@ -104,8 +104,49 @@ export async function setVentureStatus(ventureId: string, status: string) {
 }
 
 export async function setTaskStatus(ventureId: string, taskId: string, status: string) {
-  const { supabase } = await requireProfile();
-  await supabase.from("tasks").update({ status, updated_at: new Date().toISOString() }).eq("id", taskId);
+  const { supabase, profile } = await requireProfile();
+  if (!["todo", "doing", "waiting", "done"].includes(status)) return;
+  const { data: t } = await supabase
+    .from("tasks")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", taskId)
+    .eq("venture_id", ventureId)
+    .select("title")
+    .maybeSingle();
+  if (t) {
+    const word = status === "done" ? "Finished" : status === "doing" ? "Started" : "Moved to up next";
+    await supabase.from("activity").insert({ venture_id: ventureId, actor_label: profile.full_name ?? profile.email, action: `${word}: ${t.title}` });
+  }
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/** Comment or give feedback on one step of work. The Project Manager replies in the same discussion. */
+export async function commentOnTask(ventureId: string, taskId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const body = String(formData.get("body") ?? "").trim();
+  if (!body) return;
+  const { error } = await supabase
+    .from("messages")
+    .insert({ venture_id: ventureId, task_id: taskId, author_type: "user", author_id: profile.id, body });
+  if (error) throw new Error("Could not post the comment.");
+  after(() => runProjectManager(ventureId, { taskId }));
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/** Edit a step's title, brief or owner directly. */
+export async function updateTask(ventureId: string, taskId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) return;
+  const detail = String(formData.get("detail") ?? "").trim() || null;
+  const owner_label = String(formData.get("owner_label") ?? "").trim() || null;
+  const { error } = await supabase
+    .from("tasks")
+    .update({ title, detail, owner_label, updated_at: new Date().toISOString() })
+    .eq("id", taskId)
+    .eq("venture_id", ventureId);
+  if (error) throw new Error("Could not save the changes.");
+  await supabase.from("activity").insert({ venture_id: ventureId, actor_label: profile.full_name ?? profile.email, action: `Edited: ${title}` });
   revalidatePath(`/ventures/${ventureId}`, "layout");
 }
 
@@ -302,18 +343,21 @@ export async function replyInThread(ventureId: string, parentId: string, formDat
   const { supabase, profile } = await requireProfile();
   const body = String(formData.get("body") ?? "").trim();
   if (!body) return;
+  // Replies under a message in a step's discussion stay with that step.
+  const { data: parent } = await supabase.from("messages").select("*").eq("id", parentId).maybeSingle();
+  const taskId: string | undefined = parent?.task_id ?? undefined;
   const { error } = await supabase
     .from("messages")
-    .insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body, parent_id: parentId });
+    .insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body, parent_id: parentId, ...(taskId ? { task_id: taskId } : {}) });
   if (error) throw new Error("Could not post the reply.");
-  after(() => runProjectManager(ventureId));
+  after(() => runProjectManager(ventureId, { taskId }));
   revalidatePath(`/ventures/${ventureId}`, "layout");
 }
 
 async function loadAnswerable(messageId: string) {
   const ctx = await requireProfile();
   // Reading through the person's own client applies row-level security.
-  const { data: m } = await ctx.supabase.from("messages").select("id,venture_id,blocks,responses").eq("id", messageId).maybeSingle();
+  const { data: m } = await ctx.supabase.from("messages").select("*").eq("id", messageId).maybeSingle();
   if (!m) throw new Error("Message not found.");
   const access = await ventureAccess(ctx.supabase, ctx.profile, m.venture_id);
   if (!access.can("conversation", "edit")) throw new Error("Not allowed.");
@@ -345,9 +389,10 @@ export async function chooseOption(messageId: string, blockId: string, option: s
     author_type: "user",
     author_id: profile.id,
     parent_id: messageId,
+    ...(m.task_id ? { task_id: m.task_id } : {}),
     body: `${block.question} → ${option}`,
   });
-  after(() => runProjectManager(m.venture_id));
+  after(() => runProjectManager(m.venture_id, { taskId: m.task_id ?? undefined }));
   revalidatePath(`/ventures/${m.venture_id}`, "layout");
 }
 

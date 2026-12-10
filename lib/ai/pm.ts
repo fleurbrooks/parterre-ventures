@@ -30,7 +30,8 @@ How you work:
 - Never tell collaborators what they can't do or see; speak to what they can do.
 - End every turn with a short, warm message in plain markdown (short paragraphs, a few bullets at most, no headings): what you did, what you're doing next (without being asked) and anything you need. Keep it under about 120 words; detail belongs in deliverables.
 - Never write questions or to-do lists as text in your message. Put each question with clear answers in ask_choice (people answer with one tap) and anything people should tick off in add_checklist. Questions with no fixed answers can stay in the text; people reply in a thread under your message.
-- Answers people give (ticked items, choices, thread replies) appear in the conversation; act on them.`;
+- Answers people give (ticked items, choices, thread replies) appear in the conversation; act on them.
+- Each task has its own page where people comment and give feedback. When you are answering in a task's discussion, stay on that task: act on the feedback, refine its brief with revise_task (title, what done looks like, owner), change its status if needed, and reply briefly in that discussion.`;
 
 const TOOLS: ToolDef[] = [
   {
@@ -84,6 +85,21 @@ const TOOLS: ToolDef[] = [
       type: "object",
       properties: { task_id: { type: "string" }, status: { type: "string", enum: ["todo", "doing", "waiting", "done"] } },
       required: ["task_id", "status"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "revise_task",
+    description: "Refine a task after feedback: its title, its brief (what done looks like, in markdown) or who does it. Pass an empty string for anything that stays the same.",
+    input_schema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string" },
+        title: { type: "string" },
+        detail: { type: "string" },
+        owner_label: { type: "string" },
+      },
+      required: ["task_id", "title", "detail", "owner_label"],
       additionalProperties: false,
     },
   },
@@ -267,13 +283,22 @@ async function buildContext(admin: Admin, ventureId: string) {
   return { venture: v, context: lines.filter((l) => l !== undefined).join("\n") };
 }
 
-async function loadTurns(admin: Admin, ventureId: string): Promise<Turn[]> {
-  const { data } = await admin
+async function loadTurns(admin: Admin, ventureId: string, taskId?: string): Promise<Turn[]> {
+  let q = admin
     .from("messages")
     .select("id,parent_id,author_type,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)")
-    .eq("venture_id", ventureId)
-    .order("created_at", { ascending: false })
-    .limit(40);
+    .eq("venture_id", ventureId);
+  q = taskId ? q.eq("task_id", taskId) : q.is("task_id", null);
+  let { data, error } = await q.order("created_at", { ascending: false }).limit(40);
+  if (error && !taskId) {
+    // Before the step-discussion update is run in the database there is no task_id column.
+    ({ data, error } = await admin
+      .from("messages")
+      .select("id,parent_id,author_type,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)")
+      .eq("venture_id", ventureId)
+      .order("created_at", { ascending: false })
+      .limit(40));
+  }
   const rows = (data ?? []).reverse();
   const byId = new Map(rows.map((m) => [m.id, m]));
   const turns: Turn[] = [];
@@ -301,7 +326,7 @@ async function loadTurns(admin: Admin, ventureId: string): Promise<Turn[]> {
  * Run the Project Manager for one venture. Called after a new idea is captured or
  * someone posts in the conversation. Runs on the server; the person can close the app.
  */
-export async function runProjectManager(ventureId: string, opts: { newVenture?: boolean } = {}) {
+export async function runProjectManager(ventureId: string, opts: { newVenture?: boolean; taskId?: string } = {}) {
   const admin = createAdminClient();
   const settings = await getSettings(admin);
   const log = (action: string) => admin.from("activity").insert({ venture_id: ventureId, actor_label: "Project Manager", action });
@@ -314,6 +339,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
     await admin.from("messages").insert({
       venture_id: ventureId,
       author_type: "system",
+      ...(opts.taskId ? { task_id: opts.taskId } : {}),
       body: `Work paused: this month's AI budget is used up (venture US$${ventureSpend.toFixed(2)} of US$${vrow.monthly_ai_cap_usd}; Studio US$${studioSpend.toFixed(2)} of US$${settings.monthly_ai_cap_usd}). Fleur can raise the cap in Settings.`,
     });
     return;
@@ -321,8 +347,15 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
 
   await admin.from("ventures").update({ pm_busy: true }).eq("id", ventureId);
   try {
-    const { venture, context } = await buildContext(admin, ventureId);
-    let turns = await loadTurns(admin, ventureId);
+    const built = await buildContext(admin, ventureId);
+    const venture = built.venture;
+    let context = built.context;
+    let turns = await loadTurns(admin, ventureId, opts.taskId);
+    if (opts.taskId) {
+      const { data: t } = await admin.from("tasks").select("id,title,detail,status,owner_label").eq("id", opts.taskId).eq("venture_id", ventureId).maybeSingle();
+      if (!t) return;
+      context += `\n\n## You are replying in the discussion on one task\nTask: ${t.title} (id=${t.id})\nStatus: ${t.status}. Who: ${t.owner_label ?? "unassigned"}\nBrief: ${t.detail || "(none yet)"}`;
+    }
     if (opts.newVenture) {
       turns = [
         {
@@ -367,6 +400,12 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
             .eq("id", s("task_id"))
             .eq("venture_id", ventureId);
           return "Task updated.";
+        case "revise_task": {
+          const patch: Record<string, string> = { updated_at: new Date().toISOString() };
+          for (const k of ["title", "detail", "owner_label"]) if (s(k).trim()) patch[k] = s(k).trim();
+          await admin.from("tasks").update(patch).eq("id", s("task_id")).eq("venture_id", ventureId);
+          return "Task revised.";
+        }
         case "save_deliverable": {
           const { data } = await admin
             .from("deliverables")
@@ -438,12 +477,15 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
     const body = result.refused
       ? "I couldn't help with that request. Could you rephrase it or tell me more about what you need?"
       : result.text || "Done. The details are in the tasks and deliverables.";
-    await admin.from("messages").insert({ venture_id: ventureId, author_type: "pm", agent_name: "Project Manager", body, blocks });
+    await admin
+      .from("messages")
+      .insert({ venture_id: ventureId, ...(opts.taskId ? { task_id: opts.taskId } : {}), author_type: "pm", agent_name: "Project Manager", body, blocks });
     if (opts.newVenture) await admin.from("ventures").update({ status: "active" }).eq("id", ventureId);
   } catch (e) {
     await admin.from("messages").insert({
       venture_id: ventureId,
       author_type: "system",
+      ...(opts.taskId ? { task_id: opts.taskId } : {}),
       body: `The Project Manager hit an error and stopped: ${(e as Error).message}. Post again to retry.`,
     });
   } finally {

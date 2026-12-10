@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
 import { usd, when } from "@/lib/format";
-import { proposeAction, setTaskStatus, setVentureStatus } from "@/app/actions";
+import { proposeAction, setVentureStatus } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 
 type Task = { id: string; title: string; status: string; owner_label: string | null };
@@ -22,7 +22,7 @@ export default async function Work({ params }: { params: Promise<{ id: string }>
   if (!v) notFound();
   const access = await ventureAccess(supabase, profile, id);
 
-  const [tasks, dels, usage, activity] = await Promise.all([
+  const [tasks, dels, usage, activity, talk] = await Promise.all([
     access.can("tasks", "view")
       ? supabase.from("tasks").select("id,title,status,owner_label").eq("venture_id", id).order("position").order("created_at")
       : Promise.resolve({ data: [] as Task[] }),
@@ -33,7 +33,12 @@ export default async function Work({ params }: { params: Promise<{ id: string }>
       ? supabase.from("ai_usage").select("cost_usd").eq("venture_id", id).gte("created_at", monthStart())
       : Promise.resolve({ data: null }),
     supabase.from("activity").select("actor_label,action,created_at").eq("venture_id", id).order("created_at", { ascending: false }).limit(10),
+    access.can("conversation", "view")
+      ? supabase.from("messages").select("task_id").eq("venture_id", id).not("task_id", "is", null)
+      : Promise.resolve({ data: [] as { task_id: string }[] }),
   ]);
+  const comments = new Map<string, number>();
+  for (const m of (talk.data ?? []) as { task_id: string }[]) comments.set(m.task_id, (comments.get(m.task_id) ?? 0) + 1);
   const order = ["doing", "todo", "waiting", "done"];
   const all = ((tasks.data ?? []) as Task[]).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
   const spend = usage.data ? usage.data.reduce((s: number, r: { cost_usd: number }) => s + Number(r.cost_usd), 0) : null;
@@ -63,22 +68,17 @@ export default async function Work({ params }: { params: Promise<{ id: string }>
             <h2 id="tasks" className="section-title">All work</h2>
             <div className="rows">
               {all.map((t) => (
-                <div key={t.id}>
+                <Link key={t.id} href={`/ventures/${id}/work/${t.id}`}>
                   <span className={`dot${t.status === "done" ? "" : t.status === "doing" ? " live" : " quiet"}`} />
                   <span>
                     {t.title}
                     <span className="sub">
                       {STATUS_WORD[t.status]} · {t.owner_label ?? "Project Manager"}
+                      {comments.get(t.id) ? ` · ${comments.get(t.id)} ${comments.get(t.id) === 1 ? "comment" : "comments"}` : ""}
                     </span>
                   </span>
-                  {access.can("tasks", "edit") && t.status !== "done" && (
-                    <form className="meta">
-                      <button className="btn quiet" style={{ minHeight: 36, padding: "4px 6px", fontSize: 13 }} formAction={setTaskStatus.bind(null, id, t.id, "done")}>
-                        Mark done
-                      </button>
-                    </form>
-                  )}
-                </div>
+                  <span className="meta" aria-hidden="true">Open →</span>
+                </Link>
               ))}
             </div>
           </section>

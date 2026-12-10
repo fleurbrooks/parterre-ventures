@@ -45,7 +45,7 @@ export default async function StudioHome() {
   const forYou = (pending ?? []).filter((a) => decides(a.venture_id));
   const finished = [
     ...(dels ?? []).map((d) => ({ key: `d${d.id}`, vid: d.venture_id, title: d.title, at: d.created_at, href: `/ventures/${d.venture_id}/deliverables/${d.id}` })),
-    ...(done ?? []).map((t) => ({ key: `t${t.id}`, vid: t.venture_id, title: t.title, at: t.updated_at, href: `/ventures/${t.venture_id}` })),
+    ...(done ?? []).map((t) => ({ key: `t${t.id}`, vid: t.venture_id, title: t.title, at: t.updated_at, href: `/ventures/${t.venture_id}/work/${t.id}` })),
   ]
     .filter((x) => byId.has(x.vid))
     .sort((a, b) => b.at.localeCompare(a.at))

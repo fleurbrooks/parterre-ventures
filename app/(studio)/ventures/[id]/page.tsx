@@ -20,6 +20,9 @@ const Tick = () => (
   </svg>
 );
 
+/** The first line of a brief, without markdown marks, for a one-line preview. */
+const firstLine = (s: string) => s.split("\n").find((l) => l.trim())?.replace(/[*_#>`]/g, "").replace(/^\s*[-+] /, "").trim() ?? "";
+
 /** The venture's home: a guided journey led by its Project Manager. */
 export default async function Journey({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -111,14 +114,14 @@ export default async function Journey({ params }: { params: Promise<{ id: string
                 </div>
               )}
               {doing.map((t) => (
-                <div key={t.id}>
+                <Link key={t.id} href={`/ventures/${id}/work/${t.id}`}>
                   <span className={`dot${v.pm_busy ? " live" : ""}`} />
                   <span>
                     {t.title}
-                    {t.detail && <span className="sub">{t.detail}</span>}
+                    {t.detail && <span className="sub">{firstLine(t.detail)}</span>}
                   </span>
                   <span className="meta">{t.owner_label ?? "Project Manager"}</span>
-                </div>
+                </Link>
               ))}
               {!v.pm_busy && doing.length === 0 && (
                 <div>
@@ -144,13 +147,14 @@ export default async function Journey({ params }: { params: Promise<{ id: string
                   <p className="eyebrow">For you{approvals.length ? "" : " today"}</p>
                   <div className="rows">
                     {forMe.map((t) => (
-                      <div key={t.id}>
+                      <Link key={t.id} href={`/ventures/${id}/work/${t.id}`}>
                         <span className="dot quiet" />
                         <span>
                           {t.title}
-                          {t.detail && <span className="sub">{t.detail}</span>}
+                          {t.detail && <span className="sub">{firstLine(t.detail)}</span>}
                         </span>
-                      </div>
+                        <span className="meta" aria-hidden="true">Open →</span>
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -165,11 +169,11 @@ export default async function Journey({ params }: { params: Promise<{ id: string
               <h2 id="next" className="section-title">Next, starting automatically</h2>
               <div className="rows">
                 {next.map((t, i) => (
-                  <div key={t.id}>
+                  <Link key={t.id} href={`/ventures/${id}/work/${t.id}`}>
                     <span className="muted small" style={{ width: 16 }}>{i + 1}</span>
                     <span>{t.title}</span>
                     <span className="meta">{t.owner_label ?? ""}</span>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </section>
@@ -187,10 +191,10 @@ export default async function Journey({ params }: { params: Promise<{ id: string
                   </Link>
                 ))}
                 {done.map((t) => (
-                  <div key={t.id}>
+                  <Link key={t.id} href={`/ventures/${id}/work/${t.id}`}>
                     <Tick />
                     <span>{t.title}</span>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </section>

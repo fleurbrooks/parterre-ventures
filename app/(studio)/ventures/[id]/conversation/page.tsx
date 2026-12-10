@@ -18,12 +18,10 @@ export default async function Conversation({ params }: { params: Promise<{ id: s
   if (!access.can("conversation", "view")) notFound();
   const canAnswer = access.can("conversation", "edit") && v.status !== "archived";
 
-  const { data } = await supabase
-    .from("messages")
-    .select("id,parent_id,author_type,author_id,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)")
-    .eq("venture_id", id)
-    .order("created_at", { ascending: false })
-    .limit(150);
+  const cols = "id,parent_id,author_type,author_id,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)";
+  // Discussions on individual steps live on each step's page.
+  let { data, error } = await supabase.from("messages").select(cols).eq("venture_id", id).is("task_id", null).order("created_at", { ascending: false }).limit(150);
+  if (error) ({ data } = await supabase.from("messages").select(cols).eq("venture_id", id).order("created_at", { ascending: false }).limit(150));
   const all = ((data ?? []) as unknown as Msg[]).reverse();
   const ids = new Set(all.map((m) => m.id));
   const replies = new Map<string, Msg[]>();
