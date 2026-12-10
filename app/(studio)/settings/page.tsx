@@ -1,9 +1,10 @@
 import { requireProfile, MODULES, LEVELS, MODULE_LABELS, type Level, type Module } from "@/lib/auth";
 import { MODELS, TIER_LABELS, providerAvailable, type Tier } from "@/lib/ai/models";
 import { cookies } from "next/headers";
-import { inviteCollaborator, removeMember, resendInvite, setPassword, updateMember, updateName, updateStudioSettings } from "@/app/actions";
+import { disconnectGoogle, inviteCollaborator, removeMember, resendInvite, setPassword, updateMember, updateName, updateStudioSettings } from "@/app/actions";
 import { CopyLink } from "@/components/CopyLink";
 import { SubmitButton } from "@/components/SubmitButton";
+import { driveConfigured, getConnection } from "@/lib/google/drive";
 
 export const metadata = { title: "Settings" };
 
@@ -34,15 +35,25 @@ function PermissionSelects({ current }: { current?: Partial<Record<Module, Level
   );
 }
 
+const DRIVE_MESSAGE: Record<string, string> = {
+  connected: "Google Drive is connected. Now choose a folder for each venture on its Files page.",
+  disconnected: "Google Drive is disconnected. Google no longer gives the Studio access.",
+  cancelled: "Connecting was cancelled. Nothing changed.",
+  noscope: "Google didn't give access to Drive. Try again and tick the box that allows Drive access.",
+  failed: "That didn't work. Please try connecting again.",
+  db: "Google said yes, but the Studio couldn't save it. The database update for Drive may still need to be run.",
+  setup: "Google Drive needs its sign-in keys added to the hosting settings first.",
+};
+
 const PW_MESSAGE: Record<string, string> = {
   ok: "Password saved. You can now sign in with it.",
   short: "Use at least 8 characters.",
   error: "That password couldn't be saved. Try a longer one.",
 };
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ pw?: string; welcome?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ pw?: string; welcome?: string; drive?: string }> }) {
   const { supabase, profile } = await requireProfile();
-  const { pw, welcome } = await searchParams;
+  const { pw, welcome, drive } = await searchParams;
   const jar = await cookies();
   let invite: { email: string; link: string | null; emailed?: boolean } | null = null;
   try {
@@ -93,6 +104,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     supabase.from("ventures").select("id,name,monthly_ai_cap_usd").neq("status", "archived").order("created_at"),
     supabase.from("venture_members").select("venture_id,user_id,permissions,profiles(full_name,email),ventures(name)"),
   ]);
+
+  const google = await getConnection();
+  const linkedCount = (ventures ?? []).length ? (await supabase.from("ventures").select("id", { count: "exact", head: true }).not("drive_folder_id", "is", null)).count ?? 0 : 0;
 
   const tierKey: Record<Tier, "model_pm" | "model_specialist" | "model_quick"> = {
     pm: "model_pm",
@@ -146,6 +160,38 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <SubmitButton>Save</SubmitButton>
         </div>
       </form>
+
+      <section className="card stack" id="drive">
+        <h2>Google Drive</h2>
+        <p className="muted small">
+          Connect your Google Drive, then choose a Drive folder for each venture on its Files page. That venture&apos;s Project Manager can read, add and edit files
+          in its own folder only. It never shares or deletes anything, and Drive keeps every earlier version of a file.
+        </p>
+        {drive && DRIVE_MESSAGE[drive] && (
+          <p role="status" className="small">
+            {DRIVE_MESSAGE[drive]}
+          </p>
+        )}
+        {google ? (
+          <div className="row" style={{ alignItems: "center", justifyContent: "space-between" }}>
+            <p style={{ margin: 0 }}>
+              Connected as <strong>{google.email}</strong>
+              <span className="small muted"> · {linkedCount === 1 ? "1 venture has a folder" : `${linkedCount} ventures have a folder`}</span>
+            </p>
+            <form action={disconnectGoogle}>
+              <SubmitButton pending="Disconnecting…" className="btn ghost">Disconnect</SubmitButton>
+            </form>
+          </div>
+        ) : driveConfigured() ? (
+          <div>
+            <a className="btn" href="/api/google/connect">
+              Connect Google Drive
+            </a>
+          </div>
+        ) : (
+          <p className="small">Google Drive is almost ready: it needs the Google sign-in keys added to the hosting settings first.</p>
+        )}
+      </section>
 
       <section className="card stack">
         <h2>Collaborators</h2>

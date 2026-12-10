@@ -13,6 +13,7 @@ import { accentFor } from "@/lib/journey";
 import { MODELS } from "@/lib/ai/models";
 import { ventureAccess } from "@/lib/access";
 import { parseBlocks, type Responses } from "@/lib/blocks";
+import { createFolder, forgetToken, getItem, isFolder, revokeConnection } from "@/lib/google/drive";
 
 /** Capture one idea, or several (one per line), and start a Project Manager on each. */
 export async function createVentures(formData: FormData) {
@@ -544,5 +545,45 @@ export async function toggleMilestone(ventureId: string, milestoneId: string, do
     .maybeSingle();
   if (error || !m) return;
   await supabase.from("activity").insert({ venture_id: ventureId, actor_label: profile.full_name ?? profile.email, action: `${done ? "Reached" : "Reopened"}: ${m.title}` });
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/** Disconnect Google Drive: Google forgets the Studio's access and the token is deleted. */
+export async function disconnectGoogle() {
+  await requireOwner();
+  const admin = createAdminClient();
+  await revokeConnection().catch(() => {});
+  await admin.from("google_connection").delete().eq("id", 1);
+  forgetToken();
+  revalidatePath("/settings");
+  redirect("/settings?drive=disconnected#drive");
+}
+
+/** Link a Drive folder to a venture (owner only). Its Project Manager works only inside it. */
+export async function linkDriveFolder(ventureId: string, folderId: string) {
+  await requireOwner();
+  const folder = await getItem(folderId);
+  if (!isFolder(folder)) throw new Error("Choose a folder.");
+  const admin = createAdminClient();
+  await admin.from("ventures").update({ drive_folder_id: folder.id, drive_folder_name: folder.name }).eq("id", ventureId);
+  await admin.from("activity").insert({ venture_id: ventureId, actor_label: "Fleur", action: `Linked the Google Drive folder "${folder.name}"` });
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+  redirect(`/ventures/${ventureId}/files#drive`);
+}
+
+/** Make a new Drive folder (inside the one being browsed, or My Drive) and link it. */
+export async function createAndLinkDriveFolder(ventureId: string, parentId: string, formData: FormData) {
+  await requireOwner();
+  const name = String(formData.get("name") ?? "").trim().slice(0, 120);
+  if (!name) return;
+  const folder = await createFolder(name, parentId || "root");
+  await linkDriveFolder(ventureId, folder.id);
+}
+
+export async function unlinkDriveFolder(ventureId: string) {
+  await requireOwner();
+  const admin = createAdminClient();
+  await admin.from("ventures").update({ drive_folder_id: null, drive_folder_name: null }).eq("id", ventureId);
+  await admin.from("activity").insert({ venture_id: ventureId, actor_label: "Fleur", action: "Unlinked the Google Drive folder" });
   revalidatePath(`/ventures/${ventureId}`, "layout");
 }
