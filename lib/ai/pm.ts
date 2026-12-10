@@ -396,7 +396,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
       turns = [
         {
           role: "user",
-          text: `Fleur has added a new idea: "${venture.original_idea}". Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Set the stage to "pitch" and set its milestones, add the first three steps as tasks (each with a plain why and rough minutes) (the first one "doing"), set the headline and note, add one or two suggestions worth exploring, and reply briefly. Do not propose spending yet unless it is essential.`,
+          text: `Fleur has added a new idea: "${venture.original_idea}". If she attached files (see "Files and reference links"), treat them as part of her brief and work from them closely. Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Set the stage to "pitch" and set its milestones, add the first three steps as tasks (each with a plain why and rough minutes) (the first one "doing"), set the headline and note, add one or two suggestions worth exploring, and reply briefly. Do not propose spending yet unless it is essential.`,
         },
       ];
     }

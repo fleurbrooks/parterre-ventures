@@ -105,15 +105,120 @@ export async function setVentureStatus(ventureId: string, status: string) {
   revalidatePath(`/ventures/${ventureId}`, "layout");
 }
 
+const PLACEHOLDER_NAME = "New idea";
+
+function briefFromFiles(files: UploadedFile[]) {
+  return `The brief is in the attached ${files.length === 1 ? "file" : "files"}: ${files.map((f) => f.name).join(", ")}.`;
+}
+
+/** Save files attached to a brief, so they show in the venture's Files and the Project Manager reads them. */
+async function recordBriefFiles(ventureId: string, files: UploadedFile[], profileId: string): Promise<string[]> {
+  const clean = files.filter((f) => f.path.startsWith(`${ventureId}/`)).slice(0, 20);
+  if (!clean.length) return [];
+  const { data } = await createAdminClient()
+    .from("venture_files")
+    .insert(
+      clean.map((f) => ({
+        venture_id: ventureId,
+        kind: "file",
+        name: f.name.slice(0, 200),
+        storage_path: f.path,
+        mime: f.mime || null,
+        size_bytes: f.size,
+        note: "Part of the brief",
+        added_by: profileId,
+      })),
+    )
+    .select("id");
+  return (data ?? []).map((d) => d.id as string);
+}
+
+/** First half of starting an idea that comes with files: create the venture so the files have somewhere to go. */
+export async function prepareVenture(brief: string): Promise<string> {
+  const { supabase, profile } = await requireOwner();
+  const text = brief.trim();
+  const { name, one_liner } = text ? await nameIdea(text) : { name: PLACEHOLDER_NAME, one_liner: "" };
+  const { data, error } = await supabase
+    .from("ventures")
+    .insert({ name, one_liner, original_idea: text || "(brief to follow in the attached files)", created_by: profile.id, status: "pitching", pm_busy: true })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  return data.id;
+}
+
+/** Second half: record the uploaded brief files, read them closely, then start the Project Manager. */
+export async function launchVenture(ventureId: string, files: UploadedFile[]) {
+  const { profile } = await requireOwner();
+  const admin = createAdminClient();
+  const { data: v } = await admin.from("ventures").select("name,original_idea").eq("id", ventureId).maybeSingle();
+  if (!v) throw new Error("Venture not found.");
+  if (v.original_idea.startsWith("(brief to follow")) {
+    await admin.from("ventures").update({ original_idea: briefFromFiles(files) }).eq("id", ventureId);
+  }
+  const added = await recordBriefFiles(ventureId, files, profile.id);
+  after(async () => {
+    await Promise.all(added.map((fid) => summariseFile(fid, { brief: true }).catch(() => undefined)));
+    if (v.name === PLACEHOLDER_NAME) {
+      const { data: read } = await admin.from("venture_files").select("summary").in("id", added);
+      const gist = (read ?? []).map((r) => r.summary ?? "").join("\n\n").slice(0, 4000);
+      if (gist.trim()) {
+        const { name, one_liner } = await nameIdea(gist);
+        await admin.from("ventures").update({ name, one_liner }).eq("id", ventureId);
+      }
+    }
+    await runProjectManager(ventureId, { newVenture: true });
+  });
+  revalidatePath("/", "layout");
+  redirect(`/ventures/${ventureId}`);
+}
+
+/**
+ * Add to a venture's brief without starting over: new words, new files, or both. Everything
+ * already done stays; the Project Manager reads the update and adjusts the plan.
+ */
+export async function updateBrief(ventureId: string, formData: FormData, files: UploadedFile[] = []) {
+  const { supabase, profile } = await requireProfile();
+  const access = await ventureAccess(supabase, profile, ventureId);
+  if (!access.can("conversation", "edit")) throw new Error("Not allowed.");
+  const text = String(formData.get("brief") ?? "").trim();
+  if (!text && !files.length) return;
+  const admin = createAdminClient();
+  const { data: v } = await admin.from("ventures").select("original_idea").eq("id", ventureId).maybeSingle();
+  if (!v) throw new Error("Venture not found.");
+  const who = profile.full_name ?? profile.email;
+  const stamp = new Date().toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Brisbane" });
+  const addition = [text, files.length ? briefFromFiles(files) : ""].filter(Boolean).join("\n\n");
+  await admin
+    .from("ventures")
+    .update({ original_idea: `${v.original_idea}\n\nBrief update from ${who}, ${stamp}:\n${addition}`, updated_at: new Date().toISOString() })
+    .eq("id", ventureId);
+  const added = await recordBriefFiles(ventureId, files, profile.id);
+  await admin.from("messages").insert({
+    venture_id: ventureId,
+    author_type: "user",
+    author_id: profile.id,
+    body: `**Updated the brief.**\n\n${addition}\n\nPlease read this alongside the original brief and adjust the plan, steps and documents to match.`,
+  });
+  await admin.from("activity").insert({ venture_id: ventureId, actor_label: who, action: "Updated the brief" });
+  after(async () => {
+    await Promise.all(added.map((fid) => summariseFile(fid, { brief: true }).catch(() => undefined)));
+    await runProjectManager(ventureId);
+  });
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+  redirect(`/ventures/${ventureId}/conversation?sent=1#sent`);
+}
+
 /**
  * Start a venture again from a new brief. Its files and links stay; its steps, conversation,
  * documents, suggestions, milestones and open proposals are cleared, and the Project Manager
  * writes a fresh pitch from the new brief and the files.
  */
-export async function restartVenture(ventureId: string, formData: FormData) {
-  await requireOwner();
-  const brief = String(formData.get("brief") ?? "").trim();
-  if (!brief) return;
+export async function restartVenture(ventureId: string, formData: FormData, files: UploadedFile[] = []) {
+  const { profile } = await requireOwner();
+  const typed = String(formData.get("brief") ?? "").trim();
+  if (!typed && !files.length) return;
+  const brief = typed || briefFromFiles(files);
   const name = String(formData.get("name") ?? "").trim();
   const keepDocs = formData.get("keep_docs") === "on";
   const admin = createAdminClient();
@@ -142,7 +247,11 @@ export async function restartVenture(ventureId: string, formData: FormData) {
     })
     .eq("id", ventureId);
   await admin.from("activity").insert({ venture_id: ventureId, actor_label: "Fleur", action: "Restarted with a new brief" });
-  after(() => runProjectManager(ventureId, { newVenture: true }));
+  const added = await recordBriefFiles(ventureId, files, profile.id);
+  after(async () => {
+    await Promise.all(added.map((fid) => summariseFile(fid, { brief: true }).catch(() => undefined)));
+    await runProjectManager(ventureId, { newVenture: true });
+  });
   revalidatePath("/", "layout");
   redirect(`/ventures/${ventureId}`);
 }

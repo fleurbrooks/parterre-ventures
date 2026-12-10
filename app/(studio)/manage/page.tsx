@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { requireOwner } from "@/lib/auth";
 import { accentFor } from "@/lib/journey";
-import { deleteVenture, restartVenture, setVentureStatus } from "@/app/actions";
+import { deleteVenture, setVentureStatus } from "@/app/actions";
+import { BriefForm } from "@/components/BriefForm";
 import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Manage ventures" };
+export const maxDuration = 300;
 
 type V = { id: string; name: string; one_liner: string | null; original_idea: string; status: string; brand_color: string | null };
 
@@ -38,32 +40,29 @@ export default async function Manage({ searchParams }: { searchParams: Promise<{
           <span className="pill">{STATUS[v.status] ?? v.status}</span>
         </div>
 
+        {v.status !== "archived" && (
+          <details className="manage-option">
+            <summary>Update the brief</summary>
+            <div className="stack" style={{ marginTop: 14 }}>
+              <p className="small muted">Add new details, direction or files. Everything done so far stays, and the Project Manager adjusts the plan to match.</p>
+              <BriefForm mode="update" ventureId={v.id} />
+            </div>
+          </details>
+        )}
+
         <details className="manage-option">
           <summary>Restart with a new brief</summary>
-          <form action={restartVenture.bind(null, v.id)} className="stack" style={{ marginTop: 14 }}>
+          <div className="stack" style={{ marginTop: 14 }}>
             <p className="small muted">
               The Project Manager starts again from your new brief and writes a fresh pitch. Its steps, conversation and suggestions are cleared.
               {n > 0 ? ` Its ${n} ${n === 1 ? "file and link stays" : "files and links stay"}, and the Project Manager reads ${n === 1 ? "it" : "them"} again.` : ""}
             </p>
-            <label>
-              New brief
-              <textarea name="brief" required rows={7} placeholder="Describe the venture as you see it now: what it is, who it's for, what you want from it." />
-            </label>
-            <label>
-              Name <span className="muted">(leave as is to keep it)</span>
-              <input name="name" defaultValue={v.name} />
-            </label>
-            <label className="check">
-              <input type="checkbox" name="keep_docs" /> Keep the earlier documents too
-            </label>
             <details className="small muted">
               <summary style={{ cursor: "pointer" }}>See the current brief</summary>
               <p style={{ whiteSpace: "pre-wrap", marginTop: 8 }}>{v.original_idea}</p>
             </details>
-            <div>
-              <SubmitButton pending="Restarting…">Restart from this brief</SubmitButton>
-            </div>
-          </form>
+            <BriefForm mode="restart" ventureId={v.id} ventureName={v.name} />
+          </div>
         </details>
 
         <form className="row" style={{ gap: 6 }}>

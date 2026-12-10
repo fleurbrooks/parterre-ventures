@@ -5,6 +5,9 @@ import { ventureAccess } from "@/lib/access";
 import { usd, when } from "@/lib/format";
 import { proposeAction, setVentureStatus } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { BriefForm } from "@/components/BriefForm";
+
+export const maxDuration = 300;
 
 type Task = { id: string; title: string; status: string; owner_label: string | null };
 
@@ -86,6 +89,15 @@ export default async function Work({ params }: { params: Promise<{ id: string }>
       </div>
 
       <aside className="stack" style={{ gap: 28 }}>
+        {access.can("conversation", "edit") && v.status !== "archived" && (
+          <details className="card no-print">
+            <summary style={{ cursor: "pointer", fontFamily: "var(--serif)", fontSize: 22 }}>Update the brief</summary>
+            <p className="small muted" style={{ marginTop: 10 }}>Add new details, direction or files. Everything done so far stays, and the Project Manager adjusts the plan to match.</p>
+            <div style={{ marginTop: 12 }}>
+              <BriefForm mode="update" ventureId={id} />
+            </div>
+          </details>
+        )}
         {access.can("approvals", "propose") && v.status !== "archived" && (
           <details className="card no-print">
             <summary style={{ cursor: "pointer", fontFamily: "var(--serif)", fontSize: 22 }}>Suggest a purchase or outside step</summary>

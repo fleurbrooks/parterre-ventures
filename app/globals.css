@@ -357,3 +357,4 @@ button.milestone:hover { border-color: var(--line-strong); }
 .manage-option > summary::after { content: " ›"; }
 .manage-option[open] > summary::after { content: " ⌄"; }
 .manage-option.danger > summary { color: var(--alert); }
+.field-label { font-size: 14px; font-weight: 500; }

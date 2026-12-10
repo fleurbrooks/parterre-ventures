@@ -12,11 +12,17 @@ const PROMPT =
   "Summarise what it is and the facts, figures, names, claims and open questions that matter for the business, in at most 200 words of plain text. " +
   "If it is an image, describe what it shows (product, packaging, mood, text on it). Australian English.";
 
+const BRIEF_PROMPT =
+  "You are reading part of a founder's brief for a new venture, so the venture's Project Manager can work from it. " +
+  "Capture everything that matters, in the founder's own terms: the idea, goals, audience, product or offer, numbers, places, people, constraints, preferences, " +
+  "decisions already made and open questions. Keep her wording where it carries intent. Use plain text with short headed sections, up to about 1,200 words. " +
+  "If it is an image, describe what it shows (product, packaging, mood, text on it). Australian English.";
+
 /**
  * Read one uploaded file with the cheapest Claude model and store a short summary.
  * Images, PDFs and plain-text files are read; other formats are noted for the person.
  */
-export async function summariseFile(fileId: string) {
+export async function summariseFile(fileId: string, opts: { brief?: boolean } = {}) {
   const admin = createAdminClient();
   const { data: f } = await admin.from("venture_files").select("*").eq("id", fileId).single();
   if (!f || f.kind !== "file" || !f.storage_path) return;
@@ -49,11 +55,11 @@ export async function summariseFile(fileId: string) {
   } else {
     content.push({ type: "text", text: `File "${f.name}":\n\n${bytes.toString("utf8").slice(0, 60_000)}` });
   }
-  content.push({ type: "text", text: `${PROMPT}${f.note ? `\n\nThe founder's note on it: ${f.note}` : ""}` });
+  content.push({ type: "text", text: `${opts.brief ? BRIEF_PROMPT : PROMPT}${f.note ? `\n\nThe founder's note on it: ${f.note}` : ""}` });
 
   const info = getModel("anthropic:claude-haiku-5-5");
   const client = new Anthropic();
-  const res = await client.messages.create({ model: info.model, max_tokens: 1200, messages: [{ role: "user", content }] });
+  const res = await client.messages.create({ model: info.model, max_tokens: opts.brief ? 4000 : 1200, messages: [{ role: "user", content }] });
   const summary = res.content
     .filter((b): b is Anthropic.Messages.TextBlock => b.type === "text")
     .map((b) => b.text)
