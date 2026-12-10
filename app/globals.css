@@ -358,3 +358,6 @@ button.milestone:hover { border-color: var(--line-strong); }
 .manage-option[open] > summary::after { content: " ⌄"; }
 .manage-option.danger > summary { color: var(--alert); }
 .field-label { font-size: 14px; font-weight: 500; }
+.legal h2 { font-size: 22px; margin-top: 18px; }
+.legal p, .legal li { line-height: 1.65; }
+.legal ul { padding-left: 20px; margin: 0; }
