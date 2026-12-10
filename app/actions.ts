@@ -139,54 +139,80 @@ function readPermissions(formData: FormData) {
   return perms;
 }
 
+type Admin = ReturnType<typeof createAdminClient>;
+
+async function requestOrigin() {
+  const h = await headers();
+  return `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+}
+
+/**
+ * Make a one-time join link for someone and, when branded email is on, email it in the
+ * venture's look. New people get an invite link; anyone else gets a fresh sign-in link,
+ * so adding or re-adding someone always sends them a way in.
+ */
+async function sendJoinLink(admin: Admin, opts: { email: string; userId?: string; ventureId: string; inviter: string }) {
+  const origin = await requestOrigin();
+  const next = encodeURIComponent("/settings?welcome=1");
+  let userId = opts.userId;
+  let link: string;
+  if (!userId) {
+    const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email: opts.email });
+    if (error || !data.user) throw new Error(error?.message ?? "Could not create the invitation.");
+    userId = data.user.id;
+    link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=invite&next=${next}`;
+  } else {
+    // Let them back in if they were removed earlier.
+    await admin.auth.admin.updateUserById(userId, { ban_duration: "none" });
+    const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email: opts.email });
+    if (error) throw new Error(error.message);
+    link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=email&next=${next}`;
+  }
+  let emailed = false;
+  if (emailEnabled()) {
+    const { data: v } = await admin.from("ventures").select("id,name,brand_color").eq("id", opts.ventureId).single();
+    if (v) {
+      const mail = inviteEmail({ ventureName: v.name, accent: accentFor(v), inviter: opts.inviter, link, siteUrl: origin });
+      await sendEmail(opts.email, mail.subject, mail.html, `${v.name} via Parterre`);
+      emailed = true;
+    }
+  }
+  return { userId, link, emailed };
+}
+
+async function showInviteResult(email: string, link: string, emailed: boolean) {
+  const jar = await cookies();
+  jar.set("invite_result", JSON.stringify({ email, link, emailed }), {
+    httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/settings",
+  });
+}
+
 export async function inviteCollaborator(formData: FormData) {
   const { supabase, profile } = await requireOwner();
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const ventureId = String(formData.get("venture_id") ?? "");
   if (!email || !ventureId) return;
   const admin = createAdminClient();
-  const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
-
-  // A one-time join link made without Supabase's own (unbranded, rate-limited) email.
-  // New people get an invite link; people who have never signed in (for example from an
-  // older invite) get a fresh sign-in link; people already using the app just get access.
   const { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
-  let userId = existing?.id as string | undefined;
-  let link: string | null = null;
-  const next = encodeURIComponent("/settings?welcome=1");
-  if (!userId) {
-    const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email });
-    if (error || !data.user) throw new Error(error?.message ?? "Could not create the invitation.");
-    userId = data.user.id;
-    link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=invite&next=${next}`;
-  } else {
-    const { data: u } = await admin.auth.admin.getUserById(userId);
-    if (!u.user?.last_sign_in_at) {
-      const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
-      if (error) throw new Error(error.message);
-      link = `${origin}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=email&next=${next}`;
-    }
-  }
+  const inviter = (profile.full_name ?? "Fleur").split(" ")[0];
+  const { userId, link, emailed } = await sendJoinLink(admin, { email, userId: existing?.id, ventureId, inviter });
   const { error } = await supabase
     .from("venture_members")
     .upsert({ venture_id: ventureId, user_id: userId, permissions: readPermissions(formData) });
   if (error) throw new Error("Could not add them to the venture.");
+  await showInviteResult(email, link, emailed);
+  revalidatePath("/settings");
+}
 
-  let emailed = false;
-  if (link && emailEnabled()) {
-    const { data: v } = await admin.from("ventures").select("id,name,brand_color").eq("id", ventureId).single();
-    if (v) {
-      const inviter = (profile.full_name ?? "Fleur").split(" ")[0];
-      const mail = inviteEmail({ ventureName: v.name, accent: accentFor(v), inviter, link, siteUrl: origin });
-      await sendEmail(email, mail.subject, mail.html, `${v.name} via Parterre`);
-      emailed = true;
-    }
-  }
-  const jar = await cookies();
-  jar.set("invite_result", JSON.stringify({ email, link: emailed ? null : link, emailed }), {
-    httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/settings",
-  });
+/** Send a collaborator a fresh invitation and sign-in link. */
+export async function resendInvite(ventureId: string, userId: string) {
+  const { profile } = await requireOwner();
+  const admin = createAdminClient();
+  const { data: p } = await admin.from("profiles").select("email").eq("id", userId).single();
+  if (!p) throw new Error("Person not found.");
+  const inviter = (profile.full_name ?? "Fleur").split(" ")[0];
+  const { link, emailed } = await sendJoinLink(admin, { email: p.email, userId, ventureId, inviter });
+  await showInviteResult(p.email, link, emailed);
   revalidatePath("/settings");
 }
 
@@ -212,6 +238,14 @@ export async function updateMember(ventureId: string, userId: string, formData: 
 export async function removeMember(ventureId: string, userId: string) {
   const { supabase } = await requireOwner();
   await supabase.from("venture_members").delete().eq("venture_id", ventureId).eq("user_id", userId);
+  // Removed from their last venture: block sign-in completely (their past messages stay).
+  // Adding them again lifts the block and sends a fresh invitation.
+  const admin = createAdminClient();
+  const [{ count }, { data: p }] = await Promise.all([
+    admin.from("venture_members").select("venture_id", { count: "exact", head: true }).eq("user_id", userId),
+    admin.from("profiles").select("is_owner").eq("id", userId).single(),
+  ]);
+  if (!count && p && !p.is_owner) await admin.auth.admin.updateUserById(userId, { ban_duration: "876000h" });
   revalidatePath("/settings");
 }
 

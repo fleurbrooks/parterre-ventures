@@ -1,7 +1,7 @@
 import { requireProfile, MODULES, LEVELS, MODULE_LABELS, type Level, type Module } from "@/lib/auth";
 import { MODELS, TIER_LABELS, providerAvailable, type Tier } from "@/lib/ai/models";
 import { cookies } from "next/headers";
-import { inviteCollaborator, removeMember, setPassword, updateMember, updateName, updateStudioSettings } from "@/app/actions";
+import { inviteCollaborator, removeMember, resendInvite, setPassword, updateMember, updateName, updateStudioSettings } from "@/app/actions";
 import { CopyLink } from "@/components/CopyLink";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -164,6 +164,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <PermissionSelects current={m.permissions as Partial<Record<Module, Level>>} />
                 <div className="row">
                   <SubmitButton>Save access</SubmitButton>
+                  <button className="btn ghost" formAction={resendInvite.bind(null, m.venture_id, m.user_id)}>
+                    Send a new invitation
+                  </button>
                   <button className="btn ghost" formAction={removeMember.bind(null, m.venture_id, m.user_id)}>
                     Remove from venture
                   </button>
@@ -177,15 +180,17 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <div className="card wash" role="status">
             {invite.link ? (
               <>
-                <p className="note" style={{ fontSize: 22 }}>Send this join link to {invite.email}.</p>
-                <p className="small muted">It works once. When they open it they're signed in, land on their venture settings and choose a password. Text or email it to them yourself.</p>
+                <p className="note" style={{ fontSize: 22 }}>
+                  {invite.emailed ? `Invitation emailed to ${invite.email}.` : `Send this join link to ${invite.email}.`}
+                </p>
+                <p className="small muted">
+                  {invite.emailed
+                    ? "If it hasn't arrived in a few minutes (check spam), copy this link and send it yourself. It works once, signs them in and asks them to choose a password."
+                    : "It works once. When they open it they're signed in and asked to choose a password. Text or email it to them yourself."}
+                </p>
                 <CopyLink link={invite.link} />
               </>
-            ) : invite.emailed ? (
-              <p className="note" style={{ fontSize: 22 }}>Invitation emailed to {invite.email}, branded with the venture.</p>
-            ) : (
-              <p className="note" style={{ fontSize: 22 }}>{invite.email} already uses the app and now has access. They'll see it next time they sign in.</p>
-            )}
+            ) : null}
           </div>
         )}
         <form action={inviteCollaborator} className="stack">
