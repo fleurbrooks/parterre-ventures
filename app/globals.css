@@ -361,3 +361,11 @@ button.milestone:hover { border-color: var(--line-strong); }
 .legal h2 { font-size: 22px; margin-top: 18px; }
 .legal p, .legal li { line-height: 1.65; }
 .legal ul { padding-left: 20px; margin: 0; }
+.welcome { max-width: 1040px; margin: 0 auto; padding: 28px 20px 48px; display: flex; flex-direction: column; gap: 56px; }
+.welcome-hero { max-width: 680px; gap: 18px; padding-top: 6vh; }
+.welcome-hero h1 { font-size: clamp(40px, 6vw, 64px); }
+.welcome-hero .lead { font-size: 18px; line-height: 1.6; color: var(--muted); margin: 0; }
+.welcome-grid { align-items: start; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.welcome-grid h2 { font-size: 22px; }
+.welcome-grid p { margin: 0; line-height: 1.6; }
+.welcome footer { flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 20px; }
