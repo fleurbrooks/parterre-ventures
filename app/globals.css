@@ -345,3 +345,6 @@ button.milestone:hover { border-color: var(--line-strong); }
   .path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bed-meaning { display: none; }
 }
+.fold.day .fold-body .messages { max-width: none; }
+.fold .fold-sub { overflow: hidden; text-overflow: ellipsis; }
+.fold.day[open] .fold-sub { display: none; }

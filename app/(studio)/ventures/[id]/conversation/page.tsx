@@ -1,6 +1,9 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
+import { aud, when } from "@/lib/format";
+import { parseBlocks, type Responses } from "@/lib/blocks";
 import { postMessage } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { MessageCard, type Msg } from "@/components/Message";
@@ -10,6 +13,33 @@ import { DraftText, SentConfirmed } from "@/components/Draft";
 
 export const maxDuration = 300;
 
+const Chevron = () => (
+  <svg className="chev" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+    <path d="M4 7l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+  </svg>
+);
+
+const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Brisbane" }).format(new Date(iso));
+const dayLabel = (iso: string) => {
+  const k = dayKey(iso);
+  const today = dayKey(new Date().toISOString());
+  const yesterday = dayKey(new Date(Date.now() - 864e5).toISOString());
+  if (k === today) return "Today";
+  if (k === yesterday) return "Yesterday";
+  return new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Brisbane", weekday: "long", day: "numeric", month: "long" }).format(new Date(iso));
+};
+/** A short plain preview of a message. */
+const preview = (s: string) => {
+  const t = s.replace(/[*_#>`[\]]/g, "").replace(/\s+/g, " ").trim();
+  return t.length > 110 ? `${t.slice(0, 107).trimEnd()}…` : t;
+};
+const needsAnswer = (m: Msg) => {
+  const r = (m.responses ?? {}) as Responses;
+  return parseBlocks(m.blocks).some((b) => (b.type === "choice" ? !r[b.id]?.chose : (r[b.id]?.checked?.length ?? 0) < b.items.length));
+};
+const DECISION: Record<string, string> = { pending: "Waiting for a decision", approved: "Approved", declined: "Declined", question: "Question asked" };
+
+/** Talk to your PM: write at the top, past conversations folded by day, and everything related to hand. */
 export default async function Conversation({
   params,
   searchParams,
@@ -28,8 +58,25 @@ export default async function Conversation({
 
   const cols = "id,parent_id,author_type,author_id,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)";
   // Discussions on individual steps live on each step's page.
-  let { data, error } = await supabase.from("messages").select(cols).eq("venture_id", id).is("task_id", null).order("created_at", { ascending: false }).limit(150);
-  if (error) ({ data } = await supabase.from("messages").select(cols).eq("venture_id", id).order("created_at", { ascending: false }).limit(150));
+  let { data, error } = await supabase.from("messages").select(cols).eq("venture_id", id).is("task_id", null).order("created_at", { ascending: false }).limit(200);
+  if (error) ({ data, error } = await supabase.from("messages").select(cols).eq("venture_id", id).order("created_at", { ascending: false }).limit(200));
+  const loadFailed = !!error;
+
+  const [stepTalk, dels, files, decisions] = await Promise.all([
+    access.can("tasks", "view")
+      ? supabase.from("messages").select("task_id,created_at,tasks:task_id(id,title,status)").eq("venture_id", id).not("task_id", "is", null).order("created_at", { ascending: false }).limit(300)
+      : Promise.resolve({ data: [] }),
+    access.can("deliverables", "view")
+      ? supabase.from("deliverables").select("id,title,kind,created_at").eq("venture_id", id).order("created_at", { ascending: false }).limit(12)
+      : Promise.resolve({ data: [] }),
+    access.can("deliverables", "view")
+      ? supabase.from("venture_files").select("id,kind,name,url,created_at").eq("venture_id", id).order("created_at", { ascending: false }).limit(12)
+      : Promise.resolve({ data: [] }),
+    access.can("approvals", "view")
+      ? supabase.from("approvals").select("id,title,status,est_cost_aud,created_at").eq("venture_id", id).order("created_at", { ascending: false }).limit(12)
+      : Promise.resolve({ data: [] }),
+  ]);
+
   const all = ((data ?? []) as unknown as Msg[]).reverse();
   const ids = new Set(all.map((m) => m.id));
   const replies = new Map<string, Msg[]>();
@@ -38,53 +85,229 @@ export default async function Conversation({
   const waiting = !!sent && all.length > 0 && all[all.length - 1].author_type === "user";
   const top = all.filter((m) => !m.parent_id || !ids.has(m.parent_id));
 
+  // Fold the history by day, newest first; the latest day opens, and so does any day with a question waiting.
+  const days: { key: string; label: string; msgs: Msg[] }[] = [];
+  for (const m of [...top].reverse()) {
+    const k = dayKey(m.created_at);
+    const d = days.find((x) => x.key === k);
+    if (d) d.msgs.unshift(m);
+    else days.push({ key: k, label: dayLabel(m.created_at), msgs: [m] });
+  }
+
+  type StepRow = { task_id: string; created_at: string; tasks: { id: string; title: string; status: string } | null };
+  const steps = new Map<string, { id: string; title: string; status: string; count: number; last: string }>();
+  for (const r of (stepTalk.data ?? []) as unknown as StepRow[]) {
+    if (!r.tasks) continue;
+    const s = steps.get(r.task_id);
+    if (s) s.count++;
+    else steps.set(r.task_id, { ...r.tasks, count: 1, last: r.created_at });
+  }
+  const stepList = [...steps.values()];
+  const delList = (dels.data ?? []) as { id: string; title: string; kind: string; created_at: string }[];
+  const fileList = (files.data ?? []) as { id: string; kind: string; name: string; url: string | null; created_at: string }[];
+  const decList = (decisions.data ?? []) as { id: string; title: string; status: string; est_cost_aud: number | null; created_at: string }[];
+
   return (
     <>
       <AutoRefresh active={v.pm_busy || waiting} />
-      <div className="messages">
-        {top.length === 0 && <p className="muted">Start the conversation below. Your Project Manager replies in a minute or two.</p>}
-        {top.map((m) => (
-          <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} />
-        ))}
-        {v.pm_busy && !sent && (
-          <p className="row small muted" style={{ gap: 10 }}>
-            <span className="dot live" /> Your Project Manager is working on a reply.
-          </p>
-        )}
-        {sent && (
-          <div id="sent" className="card sent-note" role="status">
-            <SentConfirmed draftKeys={[`msg-${id}`]} />
-            <p className="eyebrow">Sent to your Project Manager</p>
-            <p>
-              {waiting
-                ? "It's saved above. The reply will appear right here, usually within a couple of minutes, and any new steps show up on the Journey. You can leave this page; the work carries on."
-                : "Your Project Manager has replied above."}
-            </p>
-          </div>
-        )}
-        {problem && (
-          <div id="sent" className="card problem-note" role="alert">
-            <p className="eyebrow">Not sent yet</p>
-            <p>That didn't go through, but your text is still in the box below. Press Send again in a moment.</p>
-          </div>
-        )}
-      </div>
-      {canAnswer && (
-        <div style={{ maxWidth: 780 }} className="no-print">
-          <Uploader ventureId={id} compact />
+      <div className="two">
+        <div className="stack" style={{ gap: 28, minWidth: 0 }}>
+          {sent && (
+            <div id="sent" className="card sent-note" role="status">
+              <SentConfirmed draftKeys={[`msg-${id}`]} />
+              <p className="eyebrow">Sent to your Project Manager</p>
+              <p style={{ margin: 0 }}>
+                {waiting
+                  ? "It's saved below under Today. The reply will appear right there, usually within a couple of minutes, and any new steps show up on Home. You can leave this page; the work carries on."
+                  : "Your Project Manager has replied. It's below under Today."}
+              </p>
+            </div>
+          )}
+          {problem && (
+            <div id="sent" className="card problem-note" role="alert">
+              <p className="eyebrow">Not sent yet</p>
+              <p style={{ margin: 0 }}>That didn&apos;t go through, but your text is still in the box below. Press Send again in a moment.</p>
+            </div>
+          )}
+
+          {canAnswer && (
+            <section className="talk no-print" aria-labelledby="newmsg">
+              <h2 id="newmsg" className="h-serif">Tell your PM anything</h2>
+              <form action={postMessage.bind(null, id)} className="stack" style={{ gap: 14 }}>
+                <label htmlFor="talk-body" style={{ color: "var(--muted)", fontWeight: 400 }}>
+                  A question, an idea, or a long brief. Paste as much as you like; it is kept on this device until it sends.
+                </label>
+                <DraftText id="talk-body" draftKey={`msg-${id}`} name="body" required rows={4} placeholder="Ask a question, give direction, or share a brief" />
+                <div className="row" style={{ gap: 16 }}>
+                  <SubmitButton pending="Sending…" className="btn big">
+                    Send to your PM
+                  </SubmitButton>
+                  <span className="small muted">The reply appears below under Today, usually within two minutes.</span>
+                </div>
+              </form>
+              <details className="peek">
+                <summary>
+                  Attach documents or images <Chevron />
+                </summary>
+                <div style={{ marginTop: 12 }}>
+                  <Uploader ventureId={id} compact />
+                </div>
+              </details>
+            </section>
+          )}
+
+          <section className="stack" style={{ gap: 14 }} aria-labelledby="history">
+            <div className="spread" style={{ alignItems: "baseline" }}>
+              <h2 id="history" className="h-serif">Conversation history</h2>
+              {v.pm_busy && !sent && (
+                <p className="row small muted" style={{ gap: 10, margin: 0 }}>
+                  <span className="dot live" /> Your PM is writing a reply
+                </p>
+              )}
+            </div>
+            {loadFailed && (
+              <div className="card problem-note" role="alert">
+                <p className="eyebrow">Couldn&apos;t load the conversation</p>
+                <p style={{ margin: 0 }}>Something went wrong fetching messages. Refresh the page in a moment; nothing has been lost.</p>
+              </div>
+            )}
+            {!loadFailed && days.length === 0 && (
+              <p className="muted" style={{ margin: 0 }}>Nothing here yet. Write to your PM above and the conversation will collect here, folded by day.</p>
+            )}
+            {days.map((d, i) => {
+              const ask = d.msgs.some(needsAnswer);
+              const replyCount = d.msgs.reduce((n, m) => n + (replies.get(m.id)?.length ?? 0), 0);
+              return (
+                <details key={d.key} className="fold day" open={i === 0 || ask}>
+                  <summary>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span className="fold-title">
+                        {d.label}
+                        {ask && <span className="pill" style={{ marginLeft: 10 }}>Needs your answer</span>}
+                      </span>
+                      <span className="fold-sub">{preview(d.msgs[d.msgs.length - 1].body)}</span>
+                    </span>
+                    <span className="fold-count">
+                      {d.msgs.length + replyCount} {d.msgs.length + replyCount === 1 ? "message" : "messages"}
+                    </span>
+                    <Chevron />
+                  </summary>
+                  <div className="fold-body">
+                    <div className="messages">
+                      {d.msgs.map((m) => (
+                        <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} />
+                      ))}
+                    </div>
+                  </div>
+                </details>
+              );
+            })}
+          </section>
         </div>
-      )}
-      {canAnswer && (
-        <form action={postMessage.bind(null, id)} className="stack no-print" style={{ maxWidth: 780 }}>
-          <label>
-            Message your Project Manager
-            <DraftText draftKey={`msg-${id}`} name="body" required rows={4} placeholder="Ask a question, give direction, or share a brief" />
-          </label>
-          <div>
-            <SubmitButton pending="Sending…">Send</SubmitButton>
-          </div>
-        </form>
-      )}
+
+        <aside className="stack" style={{ gap: 14 }} aria-label="Related">
+          <p className="eyebrow" style={{ margin: 0 }}>Related</p>
+          {access.can("tasks", "view") && (
+            <details className="fold">
+              <summary>
+                <span style={{ flex: 1 }}>
+                  <span className="fold-title">Step discussions</span>
+                  <span className="fold-sub">Comments on individual steps</span>
+                </span>
+                <span className="fold-count">{stepList.length}</span>
+                <Chevron />
+              </summary>
+              <div className="rows tile-rows">
+                {stepList.length === 0 && <div className="small muted">Open any step from All work to discuss it on its own.</div>}
+                {stepList.map((s) => (
+                  <Link key={s.id} href={`/ventures/${id}/work/${s.id}`}>
+                    <span>{s.title}</span>
+                    <span className="meta">
+                      {s.count} · {when(s.last)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </details>
+          )}
+          {access.can("deliverables", "view") && (
+            <details className="fold">
+              <summary>
+                <span style={{ flex: 1 }}>
+                  <span className="fold-title">Documents from your PM</span>
+                  <span className="fold-sub">Pitch, research and plans</span>
+                </span>
+                <span className="fold-count">{delList.length}</span>
+                <Chevron />
+              </summary>
+              <div className="rows tile-rows">
+                {delList.length === 0 && <div className="small muted">Your pitch and research will collect here.</div>}
+                {delList.map((d) => (
+                  <Link key={d.id} href={`/ventures/${id}/deliverables/${d.id}`}>
+                    <span>{d.title}</span>
+                    <span className="meta">{d.kind}</span>
+                  </Link>
+                ))}
+              </div>
+            </details>
+          )}
+          {access.can("deliverables", "view") && (
+            <details className="fold">
+              <summary>
+                <span style={{ flex: 1 }}>
+                  <span className="fold-title">Files and links</span>
+                  <span className="fold-sub">What you and others have shared</span>
+                </span>
+                <span className="fold-count">{fileList.length}</span>
+                <Chevron />
+              </summary>
+              <div className="rows tile-rows">
+                {fileList.length === 0 && <div className="small muted">Attach documents or images above, or add links in Files.</div>}
+                {fileList.map((f) =>
+                  f.kind === "link" && f.url ? (
+                    <a key={f.id} href={f.url} target="_blank" rel="noreferrer">
+                      <span>{f.name}</span>
+                      <span className="meta">Link</span>
+                    </a>
+                  ) : (
+                    <Link key={f.id} href={`/ventures/${id}/files`}>
+                      <span>{f.name}</span>
+                      <span className="meta">{when(f.created_at)}</span>
+                    </Link>
+                  ),
+                )}
+              </div>
+            </details>
+          )}
+          {access.can("approvals", "view") && (
+            <details className="fold">
+              <summary>
+                <span style={{ flex: 1 }}>
+                  <span className="fold-title">Decisions</span>
+                  <span className="fold-sub">Spending and outside actions</span>
+                </span>
+                <span className="fold-count">{decList.length}</span>
+                <Chevron />
+              </summary>
+              <div className="rows tile-rows">
+                {decList.length === 0 && <div className="small muted">Anything that costs money or reaches outside will be listed here.</div>}
+                {decList.map((a) => (
+                  <Link key={a.id} href="/approvals">
+                    <span>
+                      {a.title}
+                      <span className="sub">
+                        {DECISION[a.status] ?? a.status}
+                        {a.est_cost_aud ? ` · ${aud(a.est_cost_aud)}` : ""}
+                      </span>
+                    </span>
+                    <span className="meta">{when(a.created_at)}</span>
+                  </Link>
+                ))}
+              </div>
+            </details>
+          )}
+        </aside>
+      </div>
     </>
   );
 }
