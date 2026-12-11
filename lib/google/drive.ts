@@ -144,6 +144,18 @@ export async function listChildren(folderId: string, opts: { foldersOnly?: boole
   return ((await res.json()) as { files: DriveItem[] }).files;
 }
 
+/** Folders other people have shared with the connected Google account ("Shared with me"). */
+export async function listSharedFolders(): Promise<DriveItem[]> {
+  const params = new URLSearchParams({
+    q: `sharedWithMe = true and mimeType = '${FOLDER}' and trashed = false`,
+    fields: `files(${FIELDS})`,
+    pageSize: "100",
+    orderBy: "name",
+  });
+  const res = await call(`${API}/files?${params}`);
+  return ((await res.json()) as { files: DriveItem[] }).files;
+}
+
 /** Is this file or folder the venture's folder, or somewhere inside it? */
 export async function isInside(itemId: string, rootId: string): Promise<boolean> {
   let frontier = [itemId];

@@ -3,6 +3,8 @@ import { requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
 import { accentFor } from "@/lib/journey";
 import { SubNav } from "@/components/SubNav";
+import { Pathway } from "@/components/Pathway";
+import { loadPathway } from "@/lib/pathway";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -15,9 +17,12 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function VentureSite({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { supabase, profile } = await requireProfile();
-  const { data: v } = await supabase.from("ventures").select("id,name,one_liner,brand_color").eq("id", id).maybeSingle();
+  const { data: v } = await supabase.from("ventures").select("*").eq("id", id).maybeSingle();
   if (!v) notFound();
   const access = await ventureAccess(supabase, profile, id);
+  const seePath = access.can("tasks", "view");
+  const modules = seePath ? await loadPathway(supabase, id) : [];
+  const canPlan = access.can("tasks", "edit") && v.status !== "archived";
   const accent = accentFor(v);
   const base = `/ventures/${id}`;
   const items = [
@@ -25,6 +30,8 @@ export default async function VentureSite({ children, params }: { children: Reac
     ...(access.can("conversation", "view") ? [{ href: `${base}/conversation`, label: "Talk to your PM" }] : []),
     ...(access.can("tasks", "view") || access.can("deliverables", "view") ? [{ href: `${base}/work`, label: "All work" }] : []),
     ...(access.can("deliverables", "view") ? [{ href: `${base}/files`, label: "Files" }] : []),
+    { href: `${base}/team`, label: "Team" },
+    ...(access.isOwner ? [{ href: `${base}/settings`, label: "Settings" }] : []),
   ];
 
   return (
@@ -39,7 +46,16 @@ export default async function VentureSite({ children, params }: { children: Reac
         </div>
         {items.length > 1 && <SubNav items={items} />}
       </header>
-      {children}
+      {seePath ? (
+        <div className="venture-grid">
+          <Pathway ventureId={id} modules={modules} canTick={canPlan} canPlan={canPlan} status={v.pathway_status ?? "none"} />
+          <div className="venture-main stack" style={{ gap: 36 }}>
+            {children}
+          </div>
+        </div>
+      ) : (
+        children
+      )}
     </div>
   );
 }
