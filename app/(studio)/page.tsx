@@ -7,7 +7,7 @@ import { dismissSuggestion, exploreSuggestion } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { StageBar } from "@/components/StageBar";
 
-export const metadata = { title: "Studio" };
+export const metadata = { title: "The Studio" };
 
 function monthStart() {
   const d = new Date();

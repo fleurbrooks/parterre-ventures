@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Logo } from "@/components/Logo";
+import { BrandLockup } from "@/components/BrandLockup";
 
 export const metadata = {
   title: { absolute: "Parterre Ventures: a private venture studio" },
@@ -12,12 +12,7 @@ export default function Welcome() {
   return (
     <main className="welcome">
       <header className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <span className="wordmark">
-          <Logo size={34} />
-          <span>
-            <strong style={{ fontFamily: "var(--serif)", fontSize: 22, fontWeight: 500 }}>Parterre</strong> <span className="eyebrow">Ventures</span>
-          </span>
-        </span>
+        <BrandLockup size={34} />
         <Link href="/login" className="btn ghost">
           Sign in
         </Link>
@@ -32,7 +27,7 @@ export default function Welcome() {
         </p>
         <div>
           <Link href="/login" className="btn">
-            Sign in to the Studio
+            Sign in to The Studio
           </Link>
         </div>
         <p className="small muted">Access is by invitation only.</p>
