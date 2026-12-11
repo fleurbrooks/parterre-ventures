@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
+import { isAsk, parseBlocks, stillNeedsAnswer } from "@/lib/blocks";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ventureAccess } from "@/lib/access";
 import { when } from "@/lib/format";
@@ -60,6 +61,16 @@ export default async function Step({
   for (const m of all) if (m.parent_id && ids.has(m.parent_id)) replies.set(m.parent_id, [...(replies.get(m.parent_id) ?? []), m]);
   const top = all.filter((m) => !m.parent_id || !ids.has(m.parent_id));
   const current = norm(task.status);
+  // Same markers as the main conversation: the PM's latest open question, older open ones, answered ones, and the newest message.
+  const asks = [...top].reverse().filter((m) => m.author_type === "pm" && stillNeedsAnswer(m, all));
+  const newestId = top.length ? top[top.length - 1].id : null;
+  const tagFor = (m: Msg): { label: string; tone?: "accent" | "quiet" } | undefined => {
+    if (asks[0] && m.id === asks[0].id) return { label: "Waiting on you" };
+    if (asks.some((a) => a.id === m.id)) return { label: "Earlier question", tone: "quiet" };
+    if (parseBlocks(m.blocks).some(isAsk)) return { label: "Answered", tone: "quiet" };
+    if (m.id === newestId) return { label: "Newest" };
+    return undefined;
+  };
   // The Project Manager is busy and the last word here is a person's, so a reply is on its way.
   const awaiting = (v.pm_busy || !!sent) && all.length > 0 && all[all.length - 1].author_type === "user";
 
@@ -125,33 +136,27 @@ export default async function Step({
 
           {access.can("conversation", "view") && (
             <section className="stack" style={{ gap: 16 }} aria-labelledby="discussion">
-              <h2 id="discussion" className="section-title">Discussion</h2>
-              <div className="messages">
-                {top.length === 0 && (
-                  <p className="muted">Comments, feedback and questions about this step go here. Your Project Manager replies and updates the step.</p>
-                )}
-                {top.map((m) => (
-                  <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canTalk} isOwner={profile.is_owner} />
-                ))}
-                {awaiting && !sent && (
-                  <p className="row small muted" style={{ gap: 10 }}>
-                    <span className="dot live" /> Your Project Manager is reading this.
-                  </p>
-                )}
-        {sent && (
-          <div id="sent" className="card sent-note" role="status">
-            <SentConfirmed draftKeys={[`step-${task.id}`]} />
-            <p className="eyebrow">Sent to your Project Manager</p>
-            <p>{awaiting ? "It's saved above. The reply will appear right here in this step's discussion, usually within a couple of minutes. You can leave this page; the work carries on." : "Your Project Manager has replied above."}</p>
-          </div>
-        )}
-        {problem && (
-          <div id="sent" className="card problem-note" role="alert">
-            <p className="eyebrow">Not sent yet</p>
-            <p>That didn't go through, but your text is still in the box below. Press Send again in a moment.</p>
-          </div>
-        )}
+              <div className="stack" style={{ gap: 2 }}>
+                <h2 id="discussion" className="section-title">Discussion</h2>
+                <p className="small muted" style={{ margin: 0 }}>Newest at the top. Replies to a message sit underneath it.</p>
               </div>
+              {sent && (
+                <div id="sent" className="card sent-note" role="status">
+                  <SentConfirmed draftKeys={[`step-${task.id}`]} />
+                  <p className="eyebrow">Sent to your Project Manager</p>
+                  <p style={{ margin: 0 }}>
+                    {awaiting
+                      ? "It's saved at the top of the discussion below. The reply will appear above it, marked Newest, usually within a couple of minutes. You can leave this page; the work carries on."
+                      : "Your Project Manager has replied. It's at the top of the discussion below, marked Newest."}
+                  </p>
+                </div>
+              )}
+              {problem && (
+                <div id="sent" className="card problem-note" role="alert">
+                  <p className="eyebrow">Not sent yet</p>
+                  <p style={{ margin: 0 }}>That didn&apos;t go through, but your text is still in the box. Press Send again in a moment.</p>
+                </div>
+              )}
               {canTalk && (
                 <form action={commentOnTask.bind(null, id, task.id)} className="stack no-print" style={{ maxWidth: 780 }}>
                   <label>
@@ -163,6 +168,28 @@ export default async function Step({
                   </div>
                 </form>
               )}
+              {awaiting && !sent && (
+                <p className="row small muted" style={{ gap: 10, margin: 0 }}>
+                  <span className="dot live" /> Your Project Manager is writing a reply.
+                </p>
+              )}
+              <div className="messages">
+                {top.length === 0 && (
+                  <p className="muted">Comments, feedback and questions about this step go here. Your Project Manager replies and updates the step.</p>
+                )}
+                {[...top].reverse().map((m) => (
+                  <MessageCard
+                    key={m.id}
+                    m={m}
+                    replies={replies.get(m.id) ?? []}
+                    meId={profile.id}
+                    ventureId={id}
+                    canAnswer={canTalk}
+                    isOwner={profile.is_owner}
+                    tag={tagFor(m)}
+                  />
+                ))}
+              </div>
             </section>
           )}
         </div>
