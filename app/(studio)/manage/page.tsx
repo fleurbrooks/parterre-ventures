@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireOwner } from "@/lib/auth";
 import { accentFor } from "@/lib/journey";
-import { deleteVenture, setVentureStatus } from "@/app/actions";
+import { deleteVenture, renameVenture, setVentureStatus } from "@/app/actions";
 import { BriefForm } from "@/components/BriefForm";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -39,6 +39,23 @@ export default async function Manage({ searchParams }: { searchParams: Promise<{
           </div>
           <span className="pill">{STATUS[v.status] ?? v.status}</span>
         </div>
+
+        <details className="manage-option">
+          <summary>Rename</summary>
+          <form action={renameVenture.bind(null, v.id)} className="stack" style={{ marginTop: 14 }}>
+            <label>
+              Name
+              <input name="name" required defaultValue={v.name} />
+            </label>
+            <label>
+              One-line description
+              <input name="one_liner" defaultValue={v.one_liner ?? ""} />
+            </label>
+            <div>
+              <SubmitButton pending="Saving…">Save</SubmitButton>
+            </div>
+          </form>
+        </details>
 
         {v.status !== "archived" && (
           <details className="manage-option">

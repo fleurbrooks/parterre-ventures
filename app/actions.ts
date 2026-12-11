@@ -584,6 +584,38 @@ export async function toggleCheck(messageId: string, blockId: string, index: num
   revalidatePath(`/ventures/${m.venture_id}`, "layout");
 }
 
+/** Accept or decline the Project Manager's offer to rename the venture. */
+export async function answerRename(messageId: string, blockId: string, accept: boolean) {
+  const { m, admin, who, profile } = await loadAnswerable(messageId);
+  if (!profile.is_owner) throw new Error("Not allowed.");
+  const block = parseBlocks(m.blocks).find((b) => b.id === blockId);
+  if (!block || block.type !== "rename") throw new Error("Unknown suggestion.");
+  const responses = (m.responses ?? {}) as Responses;
+  if (responses[blockId]?.chose) return;
+  responses[blockId] = { chose: accept ? "rename" : "keep", by: who };
+  await admin.from("messages").update({ responses }).eq("id", messageId);
+  if (accept) {
+    await admin
+      .from("ventures")
+      .update({ name: block.name, ...(block.one_liner ? { one_liner: block.one_liner } : {}), updated_at: new Date().toISOString() })
+      .eq("id", m.venture_id);
+    await admin.from("activity").insert({ venture_id: m.venture_id, actor_label: who, action: `Renamed the venture to ${block.name}` });
+  }
+  revalidatePath("/", "layout");
+}
+
+/** Rename a venture directly. */
+export async function renameVenture(ventureId: string, formData: FormData) {
+  const { profile } = await requireOwner();
+  const name = String(formData.get("name") ?? "").trim().slice(0, 60);
+  if (!name) return;
+  const one_liner = String(formData.get("one_liner") ?? "").trim().slice(0, 200);
+  const admin = createAdminClient();
+  await admin.from("ventures").update({ name, one_liner: one_liner || null, updated_at: new Date().toISOString() }).eq("id", ventureId);
+  await admin.from("activity").insert({ venture_id: ventureId, actor_label: profile.full_name ?? profile.email, action: `Renamed the venture to ${name}` });
+  revalidatePath("/", "layout");
+}
+
 /** Answer a Project Manager question with one tap; it carries on from there. */
 export async function chooseOption(messageId: string, blockId: string, option: string) {
   const { m, admin, who, profile } = await loadAnswerable(messageId);

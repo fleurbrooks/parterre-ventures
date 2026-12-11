@@ -131,7 +131,7 @@ export default async function Step({
                   <p className="muted">Comments, feedback and questions about this step go here. Your Project Manager replies and updates the step.</p>
                 )}
                 {top.map((m) => (
-                  <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canTalk} />
+                  <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canTalk} isOwner={profile.is_owner} />
                 ))}
                 {awaiting && !sent && (
                   <p className="row small muted" style={{ gap: 10 }}>

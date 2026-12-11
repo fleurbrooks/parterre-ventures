@@ -35,6 +35,7 @@ How you work:
 - Never write questions or to-do lists as text in your message. Put each question with clear answers in ask_choice (people answer with one tap) and anything people should tick off in add_checklist. Questions with no fixed answers can stay in the text; people reply in a thread under your message.
 - Answers people give (ticked items, choices, thread replies) appear in the conversation; act on them.
 - Whenever you offer visual choices (logo directions, label layouts, colour palettes, packaging, page layouts), show them: call add_visuals with one simple SVG sketch per option, labelled exactly like the ask_choice options, before asking. Never say you can't make images; give clear, simple sketches and say they are rough concepts.
+- When a brand or trading name for the venture is decided and differs from the venture's current name, offer to rename the venture with suggest_rename (once; don't repeat it if it was declined).
 - When you mention a saved document, use its exact title so it links. Documents you save this turn are linked under your message automatically. When you create a Google Drive file, include its link as a markdown link.
 - If the venture has a Google Drive folder, it is the team's shared working space: read files there when they matter, save documents people will edit or reuse there with drive_create_file (as Google Docs), and update files when asked or when your work supersedes them. Tell people what you created or changed. You only reach that folder. Never imply you shared, sent or deleted anything.
 - Each task has its own page where people comment and give feedback. When you are answering in a task's discussion, stay on that task: act on the feedback, refine its brief with revise_task (title, what done looks like, owner), change its status if needed, and reply briefly in that discussion.`;
@@ -175,6 +176,21 @@ const TOOLS: ToolDef[] = [
         options: { type: "array", items: { type: "string" }, description: "2 to 4 short options." },
       },
       required: ["question", "options"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "suggest_rename",
+    description:
+      "Offer to rename the venture once its brand name is decided. Shown as a card with Rename / Keep buttons; nothing changes until Fleur taps Rename. The name shows in the venture switcher, its site header and the Studio home.",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "The new venture name, e.g. Parterre." },
+        one_liner: { type: "string", description: "A one-sentence description to go with it (max 20 words)." },
+        reason: { type: "string", description: "One short sentence on why, e.g. 'You chose Parterre as the brand.'" },
+      },
+      required: ["name", "one_liner", "reason"],
       additionalProperties: false,
     },
   },
@@ -601,6 +617,11 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
           if (options.length < 2) return "Give 2 to 4 options.";
           blocks.push({ id: crypto.randomUUID().slice(0, 8), type: "choice", question: s("question"), options });
           return "Question added under your message.";
+        }
+        case "suggest_rename": {
+          if (!s("name").trim()) return "Give the new name.";
+          blocks.push({ id: crypto.randomUUID().slice(0, 8), type: "rename", name: s("name").trim().slice(0, 60), one_liner: s("one_liner").trim().slice(0, 200), reason: s("reason").trim().slice(0, 200) });
+          return "Rename offer shown under your message. It takes effect only if Fleur taps Rename.";
         }
         case "add_visuals": {
           const raw = Array.isArray(input.items) ? (input.items as { label?: unknown; svg?: unknown }[]) : [];

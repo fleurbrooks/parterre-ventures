@@ -1,4 +1,4 @@
-import { chooseOption, replyInThread, toggleCheck } from "@/app/actions";
+import { answerRename, chooseOption, replyInThread, toggleCheck } from "@/app/actions";
 import Link from "next/link";
 import { linkDocs, parseBlocks, type Responses } from "@/lib/blocks";
 import { when } from "@/lib/format";
@@ -25,7 +25,7 @@ function whoOf(m: Msg, meId: string) {
 }
 
 /** Tick-boxes and one-tap questions under a Project Manager message. */
-export function MessageBlocks({ m, canAnswer, ventureId }: { m: Msg; canAnswer: boolean; ventureId?: string }) {
+export function MessageBlocks({ m, canAnswer, ventureId, isOwner = false }: { m: Msg; canAnswer: boolean; ventureId?: string; isOwner?: boolean }) {
   const blocks = parseBlocks(m.blocks);
   if (!blocks.length) return null;
   const responses = (m.responses ?? {}) as Responses;
@@ -48,6 +48,33 @@ export function MessageBlocks({ m, canAnswer, ventureId }: { m: Msg; canAnswer: 
               </div>
               <p className="small muted" style={{ margin: 0 }}>Rough concepts from your PM, to help you choose a direction.</p>
             </div>
+          );
+        }
+        if (b.type === "rename") {
+          return (
+            <form key={b.id} className="rename-card">
+              <p className="block-title">A name for this venture</p>
+              <p className="rename-name">{b.name}</p>
+              {b.one_liner && <p className="small muted" style={{ margin: 0 }}>{b.one_liner}</p>}
+              {b.reason && <p className="small" style={{ margin: 0 }}>{b.reason}</p>}
+              {r.chose ? (
+                <p className="small muted" style={{ margin: 0 }}>
+                  {r.chose === "rename" ? `Renamed${r.by ? ` by ${r.by}` : ""}.` : "Kept the current name."}
+                </p>
+              ) : (
+                isOwner &&
+                canAnswer && (
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn" formAction={answerRename.bind(null, m.id, b.id, true)}>
+                      Rename to {b.name}
+                    </button>
+                    <button className="btn ghost" formAction={answerRename.bind(null, m.id, b.id, false)}>
+                      Keep the current name
+                    </button>
+                  </div>
+                )
+              )}
+            </form>
           );
         }
         if (b.type === "docs") {
@@ -127,6 +154,7 @@ export function MessageCard({
   canAnswer,
   tag,
   docs = [],
+  isOwner = false,
 }: {
   m: Msg;
   replies: Msg[];
@@ -137,6 +165,7 @@ export function MessageCard({
   tag?: { label: string; tone?: "accent" | "quiet" };
   /** Saved documents; mentions of their titles become links. */
   docs?: { id: string; title: string }[];
+  isOwner?: boolean;
 }) {
   const mine = m.author_type === "user" && m.author_id === meId;
   const isAgent = m.author_type === "pm" || m.author_type === "specialist";
@@ -156,7 +185,7 @@ export function MessageCard({
           __html: isAgent && docs.length ? linkDocs(renderMarkdown(m.body), docs, (d) => `/ventures/${ventureId}/deliverables/${d}`) : renderMarkdown(m.body),
         }}
       />
-      <MessageBlocks m={m} canAnswer={canAnswer} ventureId={ventureId} />
+      <MessageBlocks m={m} canAnswer={canAnswer} ventureId={ventureId} isOwner={isOwner} />
       {(replies.length > 0 || (canAnswer && !mine)) && (
         <div className="thread-replies">
           {replies.map((r) => (
