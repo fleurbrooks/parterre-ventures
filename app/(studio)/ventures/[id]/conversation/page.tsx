@@ -105,14 +105,28 @@ export default async function Conversation({
   const waiting = !!sent && !loadFailed && all.length > 0 && all[all.length - 1].author_type === "user";
   const top = all.filter((m) => !m.parent_id || !ids.has(m.parent_id));
 
-  // Fold the history by day, newest first; the latest day opens, and so does any day with a question waiting.
+  // Newest at the top, everywhere: days newest first, and newest first within each day.
   const days: { key: string; label: string; msgs: Msg[] }[] = [];
   for (const m of [...top].reverse()) {
     const k = dayKey(m.created_at);
     const d = days.find((x) => x.key === k);
-    if (d) d.msgs.unshift(m);
+    if (d) d.msgs.push(m);
     else days.push({ key: k, label: dayLabel(m.created_at), msgs: [m] });
   }
+  const newestId = top.length ? top[top.length - 1].id : null;
+
+  // What the PM is waiting on: its latest question or checklist that still needs answering.
+  // Older unanswered ones are kept, but marked as earlier so it is clear which one matters now.
+  const openAsks = [...top].reverse().filter((m) => m.author_type === "pm" && needsAnswer(m));
+  const currentAsk = openAsks[0] ?? null;
+  const hasBlocks = (m: Msg) => parseBlocks(m.blocks).length > 0;
+  const tagFor = (m: Msg): { label: string; tone?: "accent" | "quiet" } | undefined => {
+    if (currentAsk && m.id === currentAsk.id) return { label: "Waiting on you" };
+    if (needsAnswer(m) && m.author_type === "pm") return { label: "Earlier question", tone: "quiet" };
+    if (hasBlocks(m)) return { label: "Answered", tone: "quiet" };
+    if (m.id === newestId) return { label: "Newest" };
+    return undefined;
+  };
 
   type StepRow = { task_id: string; created_at: string; tasks: { id: string; title: string; status: string } | null };
   const steps = new Map<string, { id: string; title: string; status: string; count: number; last: string }>();
@@ -140,8 +154,10 @@ export default async function Conversation({
                 {loadFailed
                   ? "It was sent. The conversation below didn't load this time; refresh to see it."
                   : waiting
-                  ? "It's saved below under Today. The reply will appear right there, usually within a couple of minutes, and any new steps show up on Home. You can leave this page; the work carries on."
-                  : "Your Project Manager has replied. It's below under Today."}
+                  ? "It's saved at the top of the history below. The reply will appear above it, marked Newest, usually within a couple of minutes, and any new steps show up on Home. You can leave this page; the work carries on."
+                  : currentAsk
+                    ? "Your Project Manager has replied and has a question for you, just below under Waiting on you."
+                    : "Your Project Manager has replied. It's at the top of the history below, marked Newest."}
               </p>
             </div>
           )}
@@ -150,6 +166,21 @@ export default async function Conversation({
               <p className="eyebrow">Not sent yet</p>
               <p style={{ margin: 0 }}>That didn&apos;t go through, but your text is still in the box below. Press Send again in a moment.</p>
             </div>
+          )}
+
+          {currentAsk && (
+            <section className="waiting stack" style={{ gap: 12 }} aria-labelledby="waiting">
+              <div className="stack" style={{ gap: 2 }}>
+                <h2 id="waiting" className="h-serif">Waiting on you</h2>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Your PM&apos;s latest question. Answer here and it carries on.
+                  {openAsks.length > 1 ? ` ${openAsks.length - 1} earlier ${openAsks.length - 1 === 1 ? "question is" : "questions are"} marked in the history if you still want to answer.` : ""}
+                </p>
+              </div>
+              <div className="messages">
+                <MessageCard m={currentAsk} replies={replies.get(currentAsk.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} />
+              </div>
+            </section>
           )}
 
           {canAnswer && (
@@ -164,7 +195,7 @@ export default async function Conversation({
                   <SubmitButton pending="Sending…" className="btn big">
                     Send to your PM
                   </SubmitButton>
-                  <span className="small muted">The reply appears below under Today, usually within two minutes.</span>
+                  <span className="small muted">The reply appears at the top of the history below, usually within two minutes.</span>
                 </div>
               </form>
               <details className="peek">
@@ -180,7 +211,10 @@ export default async function Conversation({
 
           <section className="stack" style={{ gap: 14 }} aria-labelledby="history">
             <div className="spread" style={{ alignItems: "baseline" }}>
-              <h2 id="history" className="h-serif">Conversation history</h2>
+              <div className="stack" style={{ gap: 2 }}>
+                <h2 id="history" className="h-serif">Conversation history</h2>
+                <p className="small muted" style={{ margin: 0 }}>Newest at the top. Replies to a message sit underneath it.</p>
+              </div>
               {v.pm_busy && !sent && (
                 <p className="row small muted" style={{ gap: 10, margin: 0 }}>
                   <span className="dot live" /> Your PM is writing a reply
@@ -208,7 +242,7 @@ export default async function Conversation({
                         {d.label}
                         {ask && <span className="pill" style={{ marginLeft: 10 }}>Needs your answer</span>}
                       </span>
-                      <span className="fold-sub">{preview(d.msgs[d.msgs.length - 1].body)}</span>
+                      <span className="fold-sub">{preview(d.msgs[0].body)}</span>
                     </span>
                     <span className="fold-count">
                       {d.msgs.length + replyCount} {d.msgs.length + replyCount === 1 ? "message" : "messages"}
@@ -218,7 +252,7 @@ export default async function Conversation({
                   <div className="fold-body">
                     <div className="messages">
                       {d.msgs.map((m) => (
-                        <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} />
+                        <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} tag={tagFor(m)} />
                       ))}
                     </div>
                   </div>

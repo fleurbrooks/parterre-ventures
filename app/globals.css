@@ -384,3 +384,10 @@ button.milestone:hover { border-color: var(--line-strong); }
 .message.mine .who { flex-direction: row-reverse; }
 .message.mine .who .time::before { content: none; }
 .message.mine .who .time::after { content: "·"; margin-left: 8px; }
+
+/* Conversation status tags and the Waiting on you section */
+.msg-tag { margin-left: auto; font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; padding: 2px 9px; border-radius: 999px; background: var(--accent); color: #fff; }
+.msg-tag.quiet { background: var(--mist); color: var(--muted); }
+.message.mine .who .msg-tag { margin-left: 0; margin-right: auto; }
+.waiting { padding: 20px 22px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, var(--white)); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); }
+.waiting .message { max-width: 100%; margin-right: 0; }

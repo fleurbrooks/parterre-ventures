@@ -89,12 +89,15 @@ export function MessageCard({
   meId,
   ventureId,
   canAnswer,
+  tag,
 }: {
   m: Msg;
   replies: Msg[];
   meId: string;
   ventureId: string;
   canAnswer: boolean;
+  /** A short status shown beside the time, such as Newest or Answered. */
+  tag?: { label: string; tone?: "accent" | "quiet" };
 }) {
   const mine = m.author_type === "user" && m.author_id === meId;
   const isAgent = m.author_type === "pm" || m.author_type === "specialist";
@@ -106,6 +109,7 @@ export function MessageCard({
         </span>
         <span className="name">{isAgent ? "Your Project Manager" : whoOf(m, meId)}</span>
         <span className="time">{when(m.created_at)}</span>
+        {tag && <span className={`msg-tag${tag.tone === "quiet" ? " quiet" : ""}`}>{tag.label}</span>}
       </header>
       <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.body) }} />
       <MessageBlocks m={m} canAnswer={canAnswer} />
