@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { markDraftsFailed } from "@/components/DraftKeeper";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AutoRefresh } from "./AutoRefresh";
@@ -82,13 +83,17 @@ export function PmPanel({
         <form
           ref={form}
           className="pm-panel-form"
+          data-draft={`pm-panel-${ventureId}`}
           action={async (fd) => {
             setState("sending");
             const r = await ask(fd);
             if (r.ok) {
               form.current?.reset();
               setState("sent");
-            } else setState("failed");
+            } else {
+              markDraftsFailed();
+              setState("failed");
+            }
           }}
         >
           <input type="hidden" name="where" value={where === "Home" ? "" : where} />

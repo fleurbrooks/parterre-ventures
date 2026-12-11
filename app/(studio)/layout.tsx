@@ -4,6 +4,7 @@ import { accentFor, firstName } from "@/lib/journey";
 import { BrandLockup } from "@/components/BrandLockup";
 import { SiteSwitcher } from "@/components/SiteSwitcher";
 import { signOut } from "@/app/actions";
+import { DraftKeeper } from "@/components/DraftKeeper";
 
 export default async function StudioLayout({ children }: { children: React.ReactNode }) {
   const { supabase, profile } = await requireProfile();
@@ -48,6 +49,7 @@ export default async function StudioLayout({ children }: { children: React.React
         </div>
       </header>
       <main className="page">{children}</main>
+      <DraftKeeper />
     </>
   );
 }

@@ -81,7 +81,7 @@ export function DraftForm({
   }
 
   return (
-    <form ref={ref} action={action} onInput={onChange} onChange={onChange} className={className} style={style}>
+    <form ref={ref} action={action} data-nodraft onInput={onChange} onChange={onChange} className={className} style={style}>
       {children}
       <p className="small muted" aria-live="polite" style={{ minHeight: "1.2em", margin: 0 }}>
         {note}

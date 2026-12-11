@@ -18,7 +18,8 @@ export function DraftText({ draftKey, multiline = true, ...props }: { draftKey: 
     if (v.trim()) localStorage.setItem(store(draftKey), v);
     else localStorage.removeItem(store(draftKey));
   };
-  return multiline ? <textarea ref={ref} onInput={onInput} {...props} /> : <input ref={ref} onInput={onInput} {...props} />;
+  // data-nodraft: this box keeps its own draft, so the app-wide keeper leaves it alone.
+  return multiline ? <textarea ref={ref} onInput={onInput} data-nodraft="" {...props} /> : <input ref={ref} onInput={onInput} data-nodraft="" {...props} />;
 }
 
 /** Forget saved drafts once the page confirms they arrived, and bring the confirmation into view. */

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect } from "react";
+import { markDraftsFailed } from "@/components/DraftKeeper";
 
 /** After a new release, an open page can point at code that no longer exists. Reload once to pick up the new version. */
 function isStaleRelease(error: Error) {
@@ -9,6 +10,8 @@ function isStaleRelease(error: Error) {
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const stale = isStaleRelease(error);
   useEffect(() => {
+    // Whatever was just being sent didn't arrive: keep it so it comes back after the reload.
+    markDraftsFailed();
     if (!stale) return;
     const key = "parterre-reloaded-at";
     const last = Number(sessionStorage.getItem(key) ?? 0);
