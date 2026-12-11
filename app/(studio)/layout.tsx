@@ -36,6 +36,7 @@ export default async function StudioLayout({ children }: { children: React.React
             <div className="sheet right">
               <p className="small muted" style={{ padding: "8px 12px 4px" }}>{profile.full_name ?? profile.email}</p>
               <Link href="/approvals">Approvals</Link>
+              {profile.is_owner && <Link href="/experts">Your experts</Link>}
               {profile.is_owner && <Link href="/library">Studio library</Link>}
               <Link href="/settings">Settings</Link>
               <hr />
