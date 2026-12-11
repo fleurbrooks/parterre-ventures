@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EXPERTS } from "@/lib/pathway";
 import { redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { aud, usd } from "@/lib/format";
@@ -172,6 +173,23 @@ export default async function StudioHome() {
           </section>
         )}
       </div>
+
+      {profile.is_owner && (
+        <section className="card stack" aria-labelledby="experts-strip">
+          <div className="spread" style={{ alignItems: "baseline" }}>
+            <h2 id="experts-strip" className="h-serif" style={{ fontSize: 24 }}>Your experts</h2>
+            <Link href="/experts" className="small">Talk with them</Link>
+          </div>
+          <p className="small muted" style={{ margin: 0 }}>The AI team behind every venture. Ask how they think, test an idea, or give guidance for one venture or all of them.</p>
+          <div className="row" style={{ gap: 8 }}>
+            {Object.entries(EXPERTS).map(([k, e]) => (
+              <Link key={k} href={`/experts/${k}`} title={e.name} className="expert-dot" style={{ background: e.color }}>
+                {e.short}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {spend !== null && (
         <p className="small muted">

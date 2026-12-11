@@ -425,6 +425,7 @@ export async function buildContext(admin: Admin, ventureId: string) {
     admin.from("pathway_steps").select("id,module_id,title,done,owner_label,position").eq("venture_id", ventureId).order("position"),
     admin.from("human_experts").select("role,status").eq("venture_id", ventureId),
   ]);
+  const playbook = await import("./experts").then((x) => x.playbookFor(admin, ventureId)).catch(() => [] as { expert: string; body: string }[]);
   if (!v) throw new Error("Venture not found");
   let drive: string[] | null = null;
   if (v.drive_folder_id && (await getConnection())) {
@@ -477,6 +478,9 @@ export async function buildContext(admin: Admin, ventureId: string) {
     ...(drive ? ["## Google Drive folder", ...drive, ""] : []),
     "## Worth exploring (open suggestions)",
     ...(sugg?.length ? sugg.map((g) => `- [${g.status}] ${g.title}`) : ["- none"]),
+    "",
+    "## Studio playbooks (guidance Fleur settled on with each expert; follow it for this venture)",
+    ...(playbook.length ? playbook.map((n) => `- ${n.expert}: ${n.body}`) : ["- none yet"]),
     "",
     "## Studio library (approved, de-identified lessons from other ventures; check their assumptions still apply)",
     ...(lessons?.length ? lessons.map((l) => `- ${l.title}: ${l.body}`) : ["- none yet"]),
