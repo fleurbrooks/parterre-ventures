@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { uploadToVenture } from "@/lib/upload";
 import { recordUploads, type UploadedFile } from "@/app/actions";
 
 const MAX = 50 * 1024 * 1024;
@@ -25,20 +25,15 @@ export function Uploader({ ventureId, compact = false }: { ventureId: string; co
       return;
     }
     setState("uploading");
-    const supabase = createClient();
-    const done: UploadedFile[] = [];
-    for (const f of files) {
-      const safe = f.name.replace(/[^\w.\-]+/g, "-").slice(-80);
-      const path = `${ventureId}/${crypto.randomUUID()}-${safe}`;
-      const { error } = await supabase.storage.from("venture-files").upload(path, f, { contentType: f.type || undefined });
-      if (error) {
-        setState("error");
-        setMessage(`${f.name} didn't upload: ${error.message}`);
-        return;
-      }
-      done.push({ path, name: f.name, mime: f.type, size: f.size });
+    let done: UploadedFile[];
+    try {
+      done = await uploadToVenture(ventureId, files);
+      await recordUploads(ventureId, done, note, tell);
+    } catch (e) {
+      setState("error");
+      setMessage((e as Error).message || "That didn't upload. Please try again.");
+      return;
     }
-    await recordUploads(ventureId, done, note, tell);
     setFiles([]);
     setNote("");
     if (input.current) input.current.value = "";

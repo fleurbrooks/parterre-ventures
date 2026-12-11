@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { uploadToVenture } from "@/lib/upload";
 import { createVentures, launchVenture, prepareVenture, restartVenture, updateBrief, type UploadedFile } from "@/app/actions";
 
 const MAX = 50 * 1024 * 1024;
@@ -17,17 +17,7 @@ export function BriefForm({ mode, ventureId, ventureName }: { mode: "new" | "res
   const [problem, setProblem] = useState("");
 
   async function uploadAll(id: string): Promise<UploadedFile[]> {
-    const supabase = createClient();
-    const done: UploadedFile[] = [];
-    for (const [i, f] of files.entries()) {
-      setBusy(`Uploading ${files.length > 1 ? `${i + 1} of ${files.length}` : f.name}…`);
-      const safe = f.name.replace(/[^\w.\-]+/g, "-").slice(-80);
-      const path = `${id}/${crypto.randomUUID()}-${safe}`;
-      const { error } = await supabase.storage.from("venture-files").upload(path, f, { contentType: f.type || undefined });
-      if (error) throw new Error(`${f.name} didn't upload. Please try again.`);
-      done.push({ path, name: f.name, mime: f.type, size: f.size });
-    }
-    return done;
+    return uploadToVenture(id, files, (i, f) => setBusy(`Uploading ${files.length > 1 ? `${i + 1} of ${files.length}` : f.name}…`));
   }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {

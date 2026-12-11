@@ -105,6 +105,40 @@ export async function setVentureStatus(ventureId: string, status: string) {
   revalidatePath(`/ventures/${ventureId}`, "layout");
 }
 
+const BUCKET = "venture-files";
+
+/**
+ * Prepare places to upload files for a venture. The server checks the person may add files,
+ * makes sure the storage bucket exists, and hands back one-time upload links, so uploads
+ * don't depend on storage rules being set up in the database.
+ */
+export async function uploadSlots(
+  ventureId: string,
+  files: { name: string; size: number }[],
+): Promise<{ ok: true; slots: { path: string; token: string }[] } | { ok: false; message: string }> {
+  const { supabase, profile } = await requireProfile();
+  const access = await ventureAccess(supabase, profile, ventureId);
+  if (!access.can("conversation", "edit")) return { ok: false, message: "Files can't be added to this venture right now." };
+  const admin = createAdminClient();
+  const { error: noTable } = await admin.from("venture_files").select("id").limit(1);
+  if (noTable) return { ok: false, message: "The database needs its files update first (update-3-files.sql in Supabase)." };
+  const { error: missing } = await admin.storage.getBucket(BUCKET);
+  if (missing) {
+    const { error } = await admin.storage.createBucket(BUCKET, { public: false, fileSizeLimit: "50MB" });
+    if (error && !/exists/i.test(error.message)) return { ok: false, message: `File storage isn't ready: ${error.message}` };
+  }
+  const slots: { path: string; token: string }[] = [];
+  for (const f of files.slice(0, 20)) {
+    if (f.size > 50 * 1024 * 1024) return { ok: false, message: `${f.name} is over 50 MB.` };
+    const safe = f.name.replace(/[^\w.\-]+/g, "-").slice(-80);
+    const path = `${ventureId}/${crypto.randomUUID()}-${safe}`;
+    const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
+    if (error || !data) return { ok: false, message: `${f.name} couldn't be prepared for upload: ${error?.message ?? "unknown reason"}` };
+    slots.push({ path, token: data.token });
+  }
+  return { ok: true, slots };
+}
+
 const PLACEHOLDER_NAME = "New idea";
 
 function briefFromFiles(files: UploadedFile[]) {
@@ -115,7 +149,7 @@ function briefFromFiles(files: UploadedFile[]) {
 async function recordBriefFiles(ventureId: string, files: UploadedFile[], profileId: string): Promise<string[]> {
   const clean = files.filter((f) => f.path.startsWith(`${ventureId}/`)).slice(0, 20);
   if (!clean.length) return [];
-  const { data } = await createAdminClient()
+  const { data, error } = await createAdminClient()
     .from("venture_files")
     .insert(
       clean.map((f) => ({
@@ -130,6 +164,7 @@ async function recordBriefFiles(ventureId: string, files: UploadedFile[], profil
       })),
     )
     .select("id");
+  if (error) throw new Error(`The files uploaded but couldn't be listed in the venture: ${error.message}`);
   return (data ?? []).map((d) => d.id as string);
 }
 
@@ -595,7 +630,7 @@ export async function recordUploads(ventureId: string, files: UploadedFile[], no
       })),
     )
     .select("id,name");
-  if (error || !data) throw new Error("Could not save the files.");
+  if (error || !data) throw new Error(`The files uploaded but couldn't be listed in the venture: ${error?.message ?? "unknown reason"}`);
   if (tellPm) {
     await supabase.from("messages").insert({
       venture_id: ventureId,
