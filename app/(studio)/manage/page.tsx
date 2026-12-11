@@ -106,7 +106,7 @@ export default async function Manage({ searchParams }: { searchParams: Promise<{
             {problem === "confirm" && problemId === v.id && <p className="small" style={{ color: "var(--alert)" }}>The name didn&apos;t match, so nothing was deleted.</p>}
             <label>
               Type <strong>{v.name}</strong> to confirm
-              <input name="confirm" required autoComplete="off" />
+              <input name="confirm" required autoComplete="off" data-nodraft="" />
             </label>
             <div>
               <SubmitButton className="btn terra" pending="Deleting…">Delete {v.name}</SubmitButton>
