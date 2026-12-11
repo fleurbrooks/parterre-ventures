@@ -194,7 +194,7 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
               </div>
               {openAsks.length > 1 && (
                 <Link href={`/ventures/${id}/conversation`} className="small">
-                  {openAsks.length - 1} more {openAsks.length === 2 ? "question" : "questions"} in Talk to your PM
+                  {openAsks.length - 1} more {openAsks.length === 2 ? "question" : "questions"} in PM chats
                 </Link>
               )}
             </>
@@ -374,7 +374,7 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
             </summary>
             <div className="prose" style={{ marginTop: 12, maxWidth: 780 }} dangerouslySetInnerHTML={{ __html: renderMarkdown(latest.body ?? "") }} />
             <Link href={`/ventures/${id}/conversation`} className="small" style={{ display: "inline-block", marginTop: 12 }}>
-              Reply in Talk to your PM
+              Reply in PM chats
             </Link>
           </details>
         )}
@@ -501,7 +501,7 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
               <SubmitButton pending="Sending…" className="btn big">
                 Send to your PM
               </SubmitButton>
-              <span className="small muted">You&apos;ll see it arrive in Talk to your PM, and the reply appears there, usually within two minutes.</span>
+              <span className="small muted">You&apos;ll see it arrive in PM chats, and the reply appears there, usually within two minutes.</span>
             </div>
           </form>
         </section>

@@ -11,6 +11,8 @@ import { MessageCard, type Msg } from "@/components/Message";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Uploader } from "@/components/Uploader";
 import { DraftText, SentConfirmed } from "@/components/Draft";
+import { HashOpener } from "@/components/HashOpener";
+import type { Digest } from "@/lib/ai/digest";
 
 export const maxDuration = 300;
 
@@ -48,7 +50,7 @@ export default async function Conversation({
   const { id } = await params;
   const { sent, problem } = await searchParams;
   const { supabase, profile } = await requireProfile();
-  const { data: v } = await supabase.from("ventures").select("id,status,pm_busy").eq("id", id).maybeSingle();
+  const { data: v } = await supabase.from("ventures").select("*").eq("id", id).maybeSingle();
   if (!v) notFound();
   const access = await ventureAccess(supabase, profile, id);
   if (!access.can("conversation", "view")) notFound();
@@ -140,6 +142,7 @@ export default async function Conversation({
     else steps.set(r.task_id, { ...r.tasks, count: 1, last: r.created_at });
   }
   const stepList = [...steps.values()];
+  const digest = (v.pm_digest ?? null) as Digest | null;
   const delList = (dels.data ?? []) as { id: string; title: string; kind: string; created_at: string }[];
   const fileList = (files.data ?? []) as { id: string; kind: string; name: string; url: string | null; created_at: string }[];
   const decList = (decisions.data ?? []) as { id: string; title: string; status: string; est_cost_aud: number | null; created_at: string }[];
@@ -169,6 +172,32 @@ export default async function Conversation({
               <p className="eyebrow">Not sent yet</p>
               <p style={{ margin: 0 }}>That didn&apos;t go through, but your text is still in the box below. Press Send again in a moment.</p>
             </div>
+          )}
+
+          {digest && (digest.summary || digest.topics.length > 0) && (
+            <section className="card stack digest" aria-labelledby="glance">
+              <HashOpener />
+              <div className="stack" style={{ gap: 4 }}>
+                <h2 id="glance" className="h-serif" style={{ fontSize: 24 }}>At a glance</h2>
+                {digest.summary && <p style={{ margin: 0 }}>{digest.summary}</p>}
+              </div>
+              {digest.topics.length > 0 && (
+                <ul className="topics">
+                  {digest.topics.map((t, i) => (
+                    <li key={i}>
+                      <a href={`#m-${t.message_id}`}>{t.title}</a>
+                      {t.open && <span className="pill" style={{ marginLeft: 8 }}>Open</span>}
+                      <span className="small muted" style={{ display: "block" }}>{t.line}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {stepList.length > 0 && (
+                <p className="small muted" style={{ margin: 0 }}>
+                  Talk about individual steps is kept on each step&apos;s page, listed under Related.
+                </p>
+              )}
+            </section>
           )}
 
           {currentAsk && (

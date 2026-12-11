@@ -5,6 +5,10 @@ import { accentFor } from "@/lib/journey";
 import { SubNav } from "@/components/SubNav";
 import { Pathway } from "@/components/Pathway";
 import { loadPathway } from "@/lib/pathway";
+import { PmPanel } from "@/components/PmPanel";
+import { MessageCard, type Msg } from "@/components/Message";
+import { askPm } from "@/app/pathway-actions";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -23,11 +27,28 @@ export default async function VentureSite({ children, params }: { children: Reac
   const seePath = access.can("tasks", "view");
   const modules = seePath ? await loadPathway(supabase, id) : [];
   const canPlan = access.can("tasks", "edit") && v.status !== "archived";
+  const canTalk = access.can("conversation", "edit") && v.status !== "archived";
+  // The latest of the conversation, for the "Ask your PM" panel. Access was checked above.
+  let feed: { top: Msg[]; replies: Map<string, Msg[]> } | null = null;
+  if (canTalk) {
+    const { data } = await createAdminClient()
+      .from("messages")
+      .select("id,parent_id,author_type,author_id,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)")
+      .eq("venture_id", id)
+      .is("task_id", null)
+      .order("created_at", { ascending: false })
+      .limit(30);
+    const rows = (data ?? []) as unknown as Msg[];
+    const ids = new Set(rows.map((m) => m.id));
+    const replies = new Map<string, Msg[]>();
+    for (const m of [...rows].reverse()) if (m.parent_id && ids.has(m.parent_id)) replies.set(m.parent_id, [...(replies.get(m.parent_id) ?? []), m]);
+    feed = { top: rows.filter((m) => !m.parent_id || !ids.has(m.parent_id)).slice(0, 5), replies };
+  }
   const accent = accentFor(v);
   const base = `/ventures/${id}`;
   const items = [
     { href: base, label: "Home", exact: true },
-    ...(access.can("conversation", "view") ? [{ href: `${base}/conversation`, label: "Talk to your PM" }] : []),
+    ...(access.can("conversation", "view") ? [{ href: `${base}/conversation`, label: "PM chats" }] : []),
     ...(access.can("tasks", "view") || access.can("deliverables", "view") ? [{ href: `${base}/work`, label: "All work" }] : []),
     ...(access.can("deliverables", "view") ? [{ href: `${base}/files`, label: "Files" }] : []),
     { href: `${base}/team`, label: "Team" },
@@ -55,6 +76,17 @@ export default async function VentureSite({ children, params }: { children: Reac
         </div>
       ) : (
         children
+      )}
+      {feed && (
+        <PmPanel ventureId={id} busy={!!v.pm_busy} partTitles={Object.fromEntries(modules.map((m) => [m.id, m.title]))} ask={askPm.bind(null, id)}>
+          {feed.top.length === 0 ? (
+            <p className="muted small">Nothing here yet. Ask your first question above.</p>
+          ) : (
+            feed.top.map((m) => (
+              <MessageCard key={m.id} m={m} replies={feed.replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canTalk} isOwner={access.isOwner} />
+            ))
+          )}
+        </PmPanel>
       )}
     </div>
   );
