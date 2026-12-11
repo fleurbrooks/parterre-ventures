@@ -67,7 +67,8 @@ async function runAnthropic(info: ModelInfo, run: AgentRun): Promise<AgentResult
     name: t.name,
     description: t.description,
     input_schema: t.input_schema,
-    strict: true,
+    // Not strict: with many tools, strict schemas compile into a grammar the API refuses as too large.
+    // Inputs are checked when each tool runs instead.
   }));
   const maxSteps = run.maxSteps ?? 8;
   let lastText = "";
