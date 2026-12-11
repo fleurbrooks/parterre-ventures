@@ -636,6 +636,34 @@ export async function chooseOption(messageId: string, blockId: string, option: s
   revalidatePath(`/ventures/${m.venture_id}`, "layout");
 }
 
+/**
+ * Answer a Project Manager question in your own words, or ask it for different options.
+ * Either way it goes into the conversation and the PM carries on from there.
+ */
+export async function answerChoiceOwn(messageId: string, blockId: string, formData: FormData) {
+  const { m, admin, who, profile } = await loadAnswerable(messageId);
+  const block = parseBlocks(m.blocks).find((b) => b.id === blockId);
+  if (!block || block.type !== "choice") throw new Error("Unknown question.");
+  const text = String(formData.get("own") ?? "").trim().slice(0, 2000);
+  const more = formData.get("mode") === "more";
+  if (!more && !text) return;
+  const responses = (m.responses ?? {}) as Responses;
+  responses[blockId] = { chose: more ? "Asked for other options" : text, by: who, own: true };
+  await admin.from("messages").update({ responses }).eq("id", messageId);
+  await admin.from("messages").insert({
+    venture_id: m.venture_id,
+    author_type: "user",
+    author_id: profile.id,
+    parent_id: messageId,
+    ...(m.task_id ? { task_id: m.task_id } : {}),
+    body: more
+      ? `${block.question} → None of these quite fit. Please suggest some different options${text ? `. What I have in mind: ${text}` : ""}.`
+      : `${block.question} → ${text}`,
+  });
+  after(() => runProjectManager(m.venture_id, { taskId: m.task_id ?? undefined }));
+  revalidatePath(`/ventures/${m.venture_id}`, "layout");
+}
+
 export interface UploadedFile {
   path: string;
   name: string;

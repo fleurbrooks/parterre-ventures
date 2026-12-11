@@ -232,6 +232,12 @@ table.perm th, table.perm td { padding: 8px; border-bottom: 1px solid var(--line
 .option:hover:not(:disabled) { border-color: var(--accent); }
 .option.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .option:disabled:not(.on) { opacity: 0.5; cursor: default; }
+.own-answer { margin-top: 10px; }
+.own-answer > summary { cursor: pointer; font-size: 14px; color: var(--accent); list-style: none; }
+.own-answer > summary::-webkit-details-marker { display: none; }
+.own-answer > summary::before { content: "+ "; }
+.own-answer[open] > summary::before { content: "− "; }
+.own-answer textarea { width: 100%; }
 .thread-replies { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 12px; }
 .reply { padding-left: 14px; border-left: 2px solid var(--wash); display: flex; flex-direction: column; gap: 4px; font-size: 15px; }
 .reply-box { display: flex; align-items: center; gap: 6px; }

@@ -17,7 +17,7 @@ export function hasOpenAsk(blocks: Block[], r: Responses) {
   );
 }
 
-export type Responses = Record<string, { checked?: number[]; chose?: string; by?: string }>;
+export type Responses = Record<string, { checked?: number[]; chose?: string; by?: string; /** Answered in their own words. */ own?: boolean }>;
 
 export function parseBlocks(v: unknown): Block[] {
   return Array.isArray(v) ? (v as Block[]).filter((b) => b && typeof b.id === "string") : [];
@@ -36,7 +36,7 @@ export function describeBlocks(blocks: Block[], responses: Responses) {
         const done = new Set(r.checked ?? []);
         return `[Checklist "${b.title}": ${b.items.map((it, i) => `${done.has(i) ? "✓" : "☐"} ${it}`).join("; ")}]`;
       }
-      return `[Question "${b.question}" (options: ${b.options.join(" / ")}): ${r.chose ? `answered "${r.chose}"${r.by ? ` by ${r.by}` : ""}` : "not answered yet"}]`;
+      return `[Question "${b.question}" (options: ${b.options.join(" / ")}): ${r.chose ? `${r.own ? "answered in their own words" : "answered"} "${r.chose}"${r.by ? ` by ${r.by}` : ""}` : "not answered yet"}]`;
     })
     .join("\n");
 }
