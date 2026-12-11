@@ -486,3 +486,6 @@ button.milestone:hover { border-color: var(--line-strong); }
   .checklist button, .checklist .static { padding: 8px 0; }
   .checklist .pw-box { border: 1.5px solid #333; background: #fff !important; color: #333; }
 }
+/* The PM's offer to rename a venture */
+.rename-card { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 7%, var(--white)); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); }
+.rename-name { font-family: var(--serif); font-size: 28px; font-weight: 500; margin: 0; line-height: 1.1; }

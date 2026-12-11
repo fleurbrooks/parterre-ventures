@@ -3,15 +3,17 @@ export type Block =
   | { id: string; type: "checklist"; title: string; items: string[] }
   | { id: string; type: "choice"; question: string; options: string[] }
   | { id: string; type: "visuals"; title: string; items: { label: string; svg: string }[] }
-  | { id: string; type: "docs"; items: { id: string; title: string }[] };
+  | { id: string; type: "docs"; items: { id: string; title: string }[] }
+  | { id: string; type: "rename"; name: string; one_liner: string; reason: string };
 
 /** Blocks that ask people for something (a tap or a tick), as opposed to ones that only show things. */
-export const isAsk = (b: Block): b is Extract<Block, { type: "checklist" | "choice" }> => b.type === "checklist" || b.type === "choice";
+export const isAsk = (b: Block): b is Extract<Block, { type: "checklist" | "choice" | "rename" }> =>
+  b.type === "checklist" || b.type === "choice" || b.type === "rename";
 
 /** Is any question or tick-list on this message still unanswered? */
 export function hasOpenAsk(blocks: Block[], r: Responses) {
   return blocks.some((b) =>
-    b.type === "choice" ? !r[b.id]?.chose : b.type === "checklist" ? (r[b.id]?.checked?.length ?? 0) < b.items.length : false,
+    b.type === "choice" || b.type === "rename" ? !r[b.id]?.chose : b.type === "checklist" ? (r[b.id]?.checked?.length ?? 0) < b.items.length : false,
   );
 }
 
@@ -27,6 +29,8 @@ export function describeBlocks(blocks: Block[], responses: Responses) {
     .map((b) => {
       const r = responses[b.id] ?? {};
       if (b.type === "visuals") return `[Showed sketches "${b.title}": ${b.items.map((i) => i.label).join(" / ")}]`;
+      if (b.type === "rename")
+        return `[Suggested renaming the venture to "${b.name}": ${r.chose === "rename" ? `renamed${r.by ? ` by ${r.by}` : ""}` : r.chose === "keep" ? "kept the current name" : "not answered yet"}]`;
       if (b.type === "docs") return `[Linked documents: ${b.items.map((i) => i.title).join(", ")}]`;
       if (b.type === "checklist") {
         const done = new Set(r.checked ?? []);

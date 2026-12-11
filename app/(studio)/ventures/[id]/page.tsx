@@ -189,7 +189,7 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
               <p className="hero-why">Your answer decides what happens next, so it keeps everything moving. One tap is enough.</p>
               <div className="stack" style={{ gap: 18 }}>
                 {openAsks.slice(0, 1).map((m) => (
-                  <MessageBlocks key={m.id} m={m} canAnswer={canTalk} ventureId={id} />
+                  <MessageBlocks key={m.id} m={m} canAnswer={canTalk} ventureId={id} isOwner={profile.is_owner} />
                 ))}
               </div>
               {openAsks.length > 1 && (

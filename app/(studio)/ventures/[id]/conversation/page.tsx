@@ -181,7 +181,7 @@ export default async function Conversation({
                 </p>
               </div>
               <div className="messages">
-                <MessageCard m={currentAsk} replies={replies.get(currentAsk.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} docs={docLinks} />
+                <MessageCard m={currentAsk} replies={replies.get(currentAsk.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} docs={docLinks} isOwner={profile.is_owner} />
               </div>
             </section>
           )}
@@ -255,7 +255,7 @@ export default async function Conversation({
                   <div className="fold-body">
                     <div className="messages">
                       {d.msgs.map((m) => (
-                        <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} tag={tagFor(m)} docs={docLinks} />
+                        <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} tag={tagFor(m)} docs={docLinks} isOwner={profile.is_owner} />
                       ))}
                     </div>
                   </div>
