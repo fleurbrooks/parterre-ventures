@@ -3,7 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
 import { EXPERTS, KIND_LABEL, QUESTIONS, type Proposal } from "@/lib/pathway";
-import { approvePathway, requestPathwayChanges, saveSetupAnswers } from "@/app/pathway-actions";
+import { approvePathway, requestPathwayChanges, saveSetupAnswers, saveSetupDraft } from "@/app/pathway-actions";
+import { ClearDraft, DraftForm } from "@/components/DraftForm";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -31,7 +32,10 @@ export default async function Plan({ params, searchParams }: { params: Promise<{
   }
 
   const status: string = v.pathway_status ?? "none";
-  const answers = (v.setup_answers ?? {}) as Record<string, string>;
+  const stored = (v.setup_answers ?? {}) as Record<string, unknown>;
+  const answers = Object.fromEntries(Object.entries(stored).filter(([, x]) => typeof x === "string")) as Record<string, string>;
+  const draft = (stored._draft ?? {}) as Record<string, string>;
+  const draftKey = `setup-draft-${id}`;
   const proposal = v.pathway_proposal as Proposal | null;
   const revising = status === "live";
 
@@ -39,6 +43,7 @@ export default async function Plan({ params, searchParams }: { params: Promise<{
     return (
       <section className="hero" aria-live="polite">
         <AutoRefresh active ms={4000} />
+        <ClearDraft storageKey={draftKey} />
         <div className="hero-body">
           <p className="hero-eyebrow">
             <span className="dot live" /> Planning
@@ -56,6 +61,7 @@ export default async function Plan({ params, searchParams }: { params: Promise<{
     const stepCount = proposal.modules.reduce((n, m) => n + m.steps.length, 0);
     return (
       <div className="stack" style={{ gap: 28 }}>
+        <ClearDraft storageKey={draftKey} />
         <section className="stack" style={{ gap: 10 }}>
           <p className="eyebrow">{revising ? "Revised plan" : "Proposed plan"}</p>
           <h2>Your pathway, as your PM sees it</h2>
@@ -142,7 +148,7 @@ export default async function Plan({ params, searchParams }: { params: Promise<{
     );
   }
 
-  const prefill: Record<string, string> = { what: v.one_liner ?? v.original_idea ?? "", ...answers };
+  const prefill: Record<string, string> = { what: v.one_liner ?? v.original_idea ?? "", ...answers, ...draft };
 
   return (
     <div className="stack" style={{ gap: 24, maxWidth: 760 }}>
@@ -156,7 +162,14 @@ export default async function Plan({ params, searchParams }: { params: Promise<{
         </p>
       </section>
       {problem === "setup" && <p className="card" style={{ color: "var(--alert)" }}>That didn&apos;t save. Please try again.</p>}
-      <form action={saveSetupAnswers.bind(null, id)} className="stack" style={{ gap: 26 }}>
+      <DraftForm
+        action={saveSetupAnswers.bind(null, id)}
+        saveDraft={saveSetupDraft.bind(null, id)}
+        storageKey={draftKey}
+        keys={QUESTIONS.map((q) => q.key)}
+        className="stack"
+        style={{ gap: 26 }}
+      >
         {QUESTIONS.map((q) =>
           q.options ? (
             <fieldset key={q.key} className="q">
@@ -185,7 +198,7 @@ export default async function Plan({ params, searchParams }: { params: Promise<{
           </SubmitButton>
           <span className="small muted">Takes your PM a minute or two.</span>
         </div>
-      </form>
+      </DraftForm>
     </div>
   );
 }

@@ -38,6 +38,24 @@ export async function saveSetupAnswers(ventureId: string, formData: FormData) {
   redirect(`/ventures/${ventureId}/plan`);
 }
 
+/** Keep unsent questionnaire answers as a draft, so a refresh or an app update never loses them. */
+export async function saveSetupDraft(ventureId: string, draft: Record<string, string>) {
+  await requirePlanner(ventureId);
+  const clean: Record<string, string> = {};
+  for (const q of QUESTIONS) {
+    const val = typeof draft?.[q.key] === "string" ? draft[q.key].slice(0, 3000) : "";
+    if (val.trim()) clean[q.key] = val;
+  }
+  const admin = createAdminClient();
+  const { data: v } = await admin.from("ventures").select("setup_answers").eq("id", ventureId).single();
+  const current = (v?.setup_answers ?? {}) as Record<string, unknown>;
+  await admin
+    .from("ventures")
+    .update({ setup_answers: { ...current, _draft: clean, _draft_at: new Date().toISOString() } })
+    .eq("id", ventureId);
+  return { ok: true };
+}
+
 /** Ask the Project Manager to redraft its proposal with these changes. */
 export async function requestPathwayChanges(ventureId: string, formData: FormData) {
   await requirePlanner(ventureId);
