@@ -81,6 +81,8 @@ async function runAnthropic(info: ModelInfo, run: AgentRun): Promise<AgentResult
         { type: "text", text: run.context, cache_control: { type: "ephemeral" } },
       ],
       messages,
+      // Cache the growing conversation too, so each step of the tool loop starts faster and costs less.
+      cache_control: { type: "ephemeral" },
       ...(tools?.length ? { tools } : {}),
       output_config: { effort: run.effort ?? "medium" },
       // If a safety check declines, the API retries on a suitable fallback model.
@@ -115,6 +117,7 @@ async function runAnthropic(info: ModelInfo, run: AgentRun): Promise<AgentResult
         (b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === "tool_use",
       );
       messages.push({ role: "assistant", content: res.content as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+      // In order: steps the PM adds should keep the order it gave them.
       const results: Anthropic.Beta.Messages.BetaToolResultBlockParam[] = [];
       for (const call of calls) {
         if (!isPlainObject(call.input)) {

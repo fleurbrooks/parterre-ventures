@@ -129,7 +129,7 @@ export default async function Conversation({
 
   return (
     <>
-      <AutoRefresh active={v.pm_busy || waiting} />
+      <AutoRefresh active={v.pm_busy || waiting} ms={2500} />
       <div className="two">
         <div className="stack" style={{ gap: 28, minWidth: 0 }}>
           {sent && (

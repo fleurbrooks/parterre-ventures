@@ -65,7 +65,7 @@ export default async function Step({
 
   return (
     <>
-      <AutoRefresh active={awaiting} />
+      <AutoRefresh active={awaiting} ms={2500} />
       <div className="two">
         <div className="stack" style={{ gap: 32 }}>
           <div className="stack" style={{ gap: 14 }}>
