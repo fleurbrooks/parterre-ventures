@@ -170,7 +170,7 @@ export function MessageCard({
   const mine = m.author_type === "user" && m.author_id === meId;
   const isAgent = m.author_type === "pm" || m.author_type === "specialist";
   return (
-    <article className={`message${mine ? " mine" : ""}${isAgent ? " agent" : ""}${m.author_type === "system" ? " system" : ""}`}>
+    <article id={`m-${m.id}`} className={`message${mine ? " mine" : ""}${isAgent ? " agent" : ""}${m.author_type === "system" ? " system" : ""}`}>
       <header className="who">
         <span className={`badge${isAgent ? " pm" : mine ? " me" : ""}`} aria-hidden="true">
           {isAgent ? "PM" : m.author_type === "system" ? "!" : whoOf(m, meId).slice(0, 1).toUpperCase()}

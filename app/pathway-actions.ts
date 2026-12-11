@@ -229,3 +229,18 @@ export async function linkDriveFolderFromLink(ventureId: string, formData: FormD
   revalidatePath(`/ventures/${ventureId}`, "layout");
   redirect(`/ventures/${ventureId}/settings#drive`);
 }
+
+/** Ask the PM from the slide-in panel on any page. Stays on the page; the reply appears in the panel. */
+export async function askPm(ventureId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const body = String(formData.get("body") ?? "").trim().slice(0, 20000);
+  if (!body) return { ok: false };
+  const where = String(formData.get("where") ?? "").trim().slice(0, 120);
+  const { error } = await supabase
+    .from("messages")
+    .insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body: where ? `${body}\n\n_(Asked while looking at ${where})_` : body });
+  if (error) return { ok: false };
+  after(() => runProjectManager(ventureId));
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+  return { ok: true };
+}

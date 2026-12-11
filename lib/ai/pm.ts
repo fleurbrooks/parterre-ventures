@@ -818,4 +818,6 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
   } finally {
     await admin.from("ventures").update({ pm_busy: false }).eq("id", ventureId);
   }
+  // Keep the conversation summary on PM chats current (quick model, a fraction of a cent).
+  if (!opts.taskId) await import("./digest").then((d) => d.refreshDigest(ventureId)).catch(() => undefined);
 }
