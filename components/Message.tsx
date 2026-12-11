@@ -101,8 +101,11 @@ export function MessageCard({
   return (
     <article className={`message${mine ? " mine" : ""}${isAgent ? " agent" : ""}${m.author_type === "system" ? " system" : ""}`}>
       <header className="who">
-        {isAgent && <span className="swatch" />}
-        {whoOf(m, meId)} · {when(m.created_at)}
+        <span className={`badge${isAgent ? " pm" : mine ? " me" : ""}`} aria-hidden="true">
+          {isAgent ? "PM" : m.author_type === "system" ? "!" : whoOf(m, meId).slice(0, 1).toUpperCase()}
+        </span>
+        <span className="name">{isAgent ? "Your Project Manager" : whoOf(m, meId)}</span>
+        <span className="time">{when(m.created_at)}</span>
       </header>
       <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.body) }} />
       <MessageBlocks m={m} canAnswer={canAnswer} />

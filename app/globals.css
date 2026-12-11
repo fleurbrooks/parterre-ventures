@@ -369,3 +369,18 @@ button.milestone:hover { border-color: var(--line-strong); }
 .welcome-grid h2 { font-size: 22px; }
 .welcome-grid p { margin: 0; line-height: 1.6; }
 .welcome footer { flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 20px; }
+
+/* Who said what: your messages sit right in a tinted bubble, the Project Manager's sit left with a marked edge */
+.message { max-width: min(680px, 100%); }
+.message.agent { border-left: 3px solid var(--accent); align-self: flex-start; margin-right: clamp(0px, 6vw, 64px); }
+.message.mine { align-self: flex-end; margin-left: clamp(0px, 6vw, 64px); background: color-mix(in srgb, var(--accent) 9%, var(--white)); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+.message:not(.mine):not(.agent):not(.system) { align-self: flex-start; }
+.message .who .name { color: var(--ink); font-weight: 600; font-size: 13.5px; }
+.message .who .time { color: var(--muted); }
+.message .who .time::before { content: "·"; margin-right: 8px; }
+.badge { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; background: var(--mist); color: var(--ink); }
+.badge.pm { background: var(--accent); color: #fff; }
+.badge.me { background: var(--white); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.message.mine .who { flex-direction: row-reverse; }
+.message.mine .who .time::before { content: none; }
+.message.mine .who .time::after { content: "·"; margin-left: 8px; }
