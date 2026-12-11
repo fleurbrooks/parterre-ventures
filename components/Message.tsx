@@ -1,10 +1,12 @@
 import { chooseOption, replyInThread, toggleCheck } from "@/app/actions";
-import { parseBlocks, type Responses } from "@/lib/blocks";
+import Link from "next/link";
+import { linkDocs, parseBlocks, type Responses } from "@/lib/blocks";
 import { when } from "@/lib/format";
 import { renderMarkdown } from "@/lib/markdown";
 
 export interface Msg {
   id: string;
+  venture_id?: string;
   parent_id: string | null;
   author_type: string;
   author_id: string | null;
@@ -23,7 +25,7 @@ function whoOf(m: Msg, meId: string) {
 }
 
 /** Tick-boxes and one-tap questions under a Project Manager message. */
-export function MessageBlocks({ m, canAnswer }: { m: Msg; canAnswer: boolean }) {
+export function MessageBlocks({ m, canAnswer, ventureId }: { m: Msg; canAnswer: boolean; ventureId?: string }) {
   const blocks = parseBlocks(m.blocks);
   if (!blocks.length) return null;
   const responses = (m.responses ?? {}) as Responses;
@@ -31,6 +33,40 @@ export function MessageBlocks({ m, canAnswer }: { m: Msg; canAnswer: boolean }) 
     <div className="blocks">
       {blocks.map((b) => {
         const r = responses[b.id] ?? {};
+        if (b.type === "visuals") {
+          return (
+            <div key={b.id} className="visuals">
+              <p className="block-title">{b.title}</p>
+              <div className="visuals-grid">
+                {b.items.map((it, i) => (
+                  <figure key={i} className="sketch">
+                    {/* Shown as an image so nothing inside it can run. */}
+                    <img src={`data:image/svg+xml;base64,${Buffer.from(it.svg).toString("base64")}`} alt={it.label} />
+                    <figcaption>{it.label}</figcaption>
+                  </figure>
+                ))}
+              </div>
+              <p className="small muted" style={{ margin: 0 }}>Rough concepts from your PM, to help you choose a direction.</p>
+            </div>
+          );
+        }
+        if (b.type === "docs") {
+          return (
+            <div key={b.id} className="doc-cards">
+              {b.items.map((d) => (
+                <Link key={d.id} href={`/ventures/${ventureId ?? m.venture_id ?? ""}/deliverables/${d.id}`} className="doc-card">
+                  <span className="doc-icon" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" width="18" height="18"><path d="M5 2.5h7l3.5 3.5V17a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM12 2.5V6h3.5M7 10h6M7 13h6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
+                  </span>
+                  <span>
+                    <span className="doc-title">{d.title}</span>
+                    <span className="small muted">Saved document · Open</span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          );
+        }
         if (b.type === "checklist") {
           const done = new Set(r.checked ?? []);
           return (
@@ -90,6 +126,7 @@ export function MessageCard({
   ventureId,
   canAnswer,
   tag,
+  docs = [],
 }: {
   m: Msg;
   replies: Msg[];
@@ -98,6 +135,8 @@ export function MessageCard({
   canAnswer: boolean;
   /** A short status shown beside the time, such as Newest or Answered. */
   tag?: { label: string; tone?: "accent" | "quiet" };
+  /** Saved documents; mentions of their titles become links. */
+  docs?: { id: string; title: string }[];
 }) {
   const mine = m.author_type === "user" && m.author_id === meId;
   const isAgent = m.author_type === "pm" || m.author_type === "specialist";
@@ -111,8 +150,13 @@ export function MessageCard({
         <span className="time">{when(m.created_at)}</span>
         {tag && <span className={`msg-tag${tag.tone === "quiet" ? " quiet" : ""}`}>{tag.label}</span>}
       </header>
-      <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.body) }} />
-      <MessageBlocks m={m} canAnswer={canAnswer} />
+      <div
+        className="prose"
+        dangerouslySetInnerHTML={{
+          __html: isAgent && docs.length ? linkDocs(renderMarkdown(m.body), docs, (d) => `/ventures/${ventureId}/deliverables/${d}`) : renderMarkdown(m.body),
+        }}
+      />
+      <MessageBlocks m={m} canAnswer={canAnswer} ventureId={ventureId} />
       {(replies.length > 0 || (canAnswer && !mine)) && (
         <div className="thread-replies">
           {replies.map((r) => (

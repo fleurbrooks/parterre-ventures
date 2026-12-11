@@ -4,7 +4,7 @@ import { requireProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ventureAccess } from "@/lib/access";
 import { aud, when } from "@/lib/format";
-import { parseBlocks, stillNeedsAnswer } from "@/lib/blocks";
+import { isAsk, parseBlocks, stillNeedsAnswer } from "@/lib/blocks";
 import { postMessage } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { MessageCard, type Msg } from "@/components/Message";
@@ -79,7 +79,7 @@ export default async function Conversation({
   const loadFailed = !!error;
   const loadReason = error?.message ?? "";
 
-  const [stepTalk, dels, files, decisions] = await Promise.all([
+  const [stepTalk, dels, files, decisions, allDocs] = await Promise.all([
     access.can("tasks", "view")
       ? supabase.from("messages").select("task_id,created_at,tasks:task_id(id,title,status)").eq("venture_id", id).not("task_id", "is", null).order("created_at", { ascending: false }).limit(300)
       : Promise.resolve({ data: [] }),
@@ -92,7 +92,11 @@ export default async function Conversation({
     access.can("approvals", "view")
       ? supabase.from("approvals").select("id,title,status,est_cost_aud,created_at").eq("venture_id", id).order("created_at", { ascending: false }).limit(12)
       : Promise.resolve({ data: [] }),
+    access.can("deliverables", "view")
+      ? supabase.from("deliverables").select("id,title").eq("venture_id", id).order("created_at", { ascending: false }).limit(200)
+      : Promise.resolve({ data: [] }),
   ]);
+  const docLinks = (allDocs.data ?? []) as { id: string; title: string }[];
 
   const all = ((data ?? []) as unknown as Msg[]).reverse();
   const ids = new Set(all.map((m) => m.id));
@@ -118,7 +122,7 @@ export default async function Conversation({
   // Older unanswered ones are kept, but marked as earlier so it is clear which one matters now.
   const openAsks = [...top].reverse().filter((m) => m.author_type === "pm" && needsAnswer(m));
   const currentAsk = openAsks[0] ?? null;
-  const hasBlocks = (m: Msg) => parseBlocks(m.blocks).length > 0;
+  const hasBlocks = (m: Msg) => parseBlocks(m.blocks).some(isAsk);
   const tagFor = (m: Msg): { label: string; tone?: "accent" | "quiet" } | undefined => {
     if (currentAsk && m.id === currentAsk.id) return { label: "Waiting on you" };
     if (needsAnswer(m) && m.author_type === "pm") return { label: "Earlier question", tone: "quiet" };
@@ -177,7 +181,7 @@ export default async function Conversation({
                 </p>
               </div>
               <div className="messages">
-                <MessageCard m={currentAsk} replies={replies.get(currentAsk.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} />
+                <MessageCard m={currentAsk} replies={replies.get(currentAsk.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} docs={docLinks} />
               </div>
             </section>
           )}
@@ -251,7 +255,7 @@ export default async function Conversation({
                   <div className="fold-body">
                     <div className="messages">
                       {d.msgs.map((m) => (
-                        <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} tag={tagFor(m)} />
+                        <MessageCard key={m.id} m={m} replies={replies.get(m.id) ?? []} meId={profile.id} ventureId={id} canAnswer={canAnswer} tag={tagFor(m)} docs={docLinks} />
                       ))}
                     </div>
                   </div>

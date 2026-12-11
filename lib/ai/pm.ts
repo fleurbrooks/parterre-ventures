@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runAgent, type ToolDef, type Turn, type UsageRecord } from "./llm";
 import { assertInside, createFile, createFolder, getConnection, kindLabel, listChildren, outline, readText, updateFile } from "@/lib/google/drive";
-import { describeBlocks, parseBlocks, type Block, type Responses } from "@/lib/blocks";
+import { cleanSvg, describeBlocks, parseBlocks, type Block, type Responses } from "@/lib/blocks";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -34,6 +34,8 @@ How you work:
 - End every turn with a short, warm message in plain markdown (short paragraphs, a few bullets at most, no headings): what you did, what you're doing next (without being asked) and anything you need. Keep it under about 120 words; detail belongs in deliverables.
 - Never write questions or to-do lists as text in your message. Put each question with clear answers in ask_choice (people answer with one tap) and anything people should tick off in add_checklist. Questions with no fixed answers can stay in the text; people reply in a thread under your message.
 - Answers people give (ticked items, choices, thread replies) appear in the conversation; act on them.
+- Whenever you offer visual choices (logo directions, label layouts, colour palettes, packaging, page layouts), show them: call add_visuals with one simple SVG sketch per option, labelled exactly like the ask_choice options, before asking. Never say you can't make images; give clear, simple sketches and say they are rough concepts.
+- When you mention a saved document, use its exact title so it links. Documents you save this turn are linked under your message automatically. When you create a Google Drive file, include its link as a markdown link.
 - If the venture has a Google Drive folder, it is the team's shared working space: read files there when they matter, save documents people will edit or reuse there with drive_create_file (as Google Docs), and update files when asked or when your work supersedes them. Tell people what you created or changed. You only reach that folder. Never imply you shared, sent or deleted anything.
 - Each task has its own page where people comment and give feedback. When you are answering in a task's discussion, stay on that task: act on the feedback, refine its brief with revise_task (title, what done looks like, owner), change its status if needed, and reply briefly in that discussion.`;
 
@@ -173,6 +175,29 @@ const TOOLS: ToolDef[] = [
         options: { type: "array", items: { type: "string" }, description: "2 to 4 short options." },
       },
       required: ["question", "options"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_visuals",
+    description:
+      "Show rough visual concepts under your message as small pictures: logo or wordmark directions, monograms, label or packaging layouts, colour palettes, page layouts. Write each as a complete, self-contained SVG (viewBox about 0 0 400 260, no scripts, no external images or fonts; use font-family like Georgia, 'Times New Roman', serif or Helvetica, Arial, sans-serif; use the venture's colours). Keep each sketch simple and clean, under about 4 KB.",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "What the sketches show, e.g. Logo directions." },
+        items: {
+          type: "array",
+          description: "2 to 4 sketches.",
+          items: {
+            type: "object",
+            properties: { label: { type: "string" }, svg: { type: "string" } },
+            required: ["label", "svg"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["title", "items"],
       additionalProperties: false,
     },
   },
@@ -470,6 +495,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
 
     const onUsage = usageRecorder(admin, ventureId, "project-manager");
     const blocks: Block[] = [];
+    const savedDocs: { id: string; title: string }[] = [];
 
     const execute = async (name: string, input: Record<string, unknown>): Promise<string> => {
       const s = (k: string) => String(input[k] ?? "");
@@ -540,6 +566,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
             .select("id")
             .single();
           await log(`Saved deliverable: ${s("title")}`);
+          if (data?.id) savedDocs.push({ id: data.id, title: s("title") });
           return `Deliverable saved id=${data?.id}`;
         }
         case "propose_action":
@@ -574,6 +601,16 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
           if (options.length < 2) return "Give 2 to 4 options.";
           blocks.push({ id: crypto.randomUUID().slice(0, 8), type: "choice", question: s("question"), options });
           return "Question added under your message.";
+        }
+        case "add_visuals": {
+          const raw = Array.isArray(input.items) ? (input.items as { label?: unknown; svg?: unknown }[]) : [];
+          const items = raw
+            .slice(0, 4)
+            .map((i) => ({ label: String(i.label ?? "").slice(0, 80), svg: cleanSvg(String(i.svg ?? "")) }))
+            .filter((i): i is { label: string; svg: string } => !!i.label && !!i.svg);
+          if (!items.length) return "None of the sketches were valid SVG. Send complete <svg>…</svg> markup.";
+          blocks.push({ id: crypto.randomUUID().slice(0, 8), type: "visuals", title: s("title"), items });
+          return `${items.length} sketch${items.length === 1 ? "" : "es"} shown under your message.`;
         }
         case "add_checklist": {
           const items = (Array.isArray(input.items) ? input.items : []).map(String).filter(Boolean).slice(0, 7);
@@ -642,7 +679,14 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
       : result.text || "Done. The details are in the tasks and deliverables.";
     await admin
       .from("messages")
-      .insert({ venture_id: ventureId, ...(opts.taskId ? { task_id: opts.taskId } : {}), author_type: "pm", agent_name: "Project Manager", body, blocks });
+      .insert({
+        venture_id: ventureId,
+        ...(opts.taskId ? { task_id: opts.taskId } : {}),
+        author_type: "pm",
+        agent_name: "Project Manager",
+        body,
+        blocks: savedDocs.length ? [...blocks, { id: crypto.randomUUID().slice(0, 8), type: "docs", items: savedDocs }] : blocks,
+      });
     if (opts.newVenture) await admin.from("ventures").update({ status: "active" }).eq("id", ventureId);
   } catch (e) {
     await admin.from("messages").insert({
