@@ -72,23 +72,25 @@ const PROPOSE: ToolDef = {
   },
 };
 
+const arr = <T,>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
+
 function clean(p: Proposal): Proposal {
   const kinds = new Set<string>(MODULE_KINDS);
   return {
     summary: String(p.summary ?? "").slice(0, 1200),
-    modules: (p.modules ?? []).slice(0, 14).map((m) => ({
-      title: String(m.title).slice(0, 80),
+    modules: arr<Proposal["modules"][number]>(p.modules).slice(0, 14).map((m) => ({
+      title: String(m.title ?? "Untitled part").slice(0, 80),
       summary: String(m.summary ?? "").slice(0, 300),
       kind: (kinds.has(m.kind) ? m.kind : "build") as Proposal["modules"][number]["kind"],
       expert: EXPERT_KEYS.includes(m.expert) ? m.expert : "pm",
-      steps: (m.steps ?? []).slice(0, 10).map((s) => ({
+      steps: arr<Proposal["modules"][number]["steps"][number]>(m.steps).slice(0, 10).map((s) => ({
         title: String(s.title).slice(0, 160),
         why: String(s.why ?? "").slice(0, 300),
         minutes: Math.max(0, Math.min(600, Math.round(Number(s.minutes) || 0))),
         owner_label: String(s.owner_label ?? "").slice(0, 60),
       })),
     })),
-    human_experts: (p.human_experts ?? []).slice(0, 6).map((h) => ({
+    human_experts: arr<Proposal["human_experts"][number]>(p.human_experts).slice(0, 6).map((h) => ({
       role: String(h.role).slice(0, 80),
       when_needed: String(h.when_needed ?? "").slice(0, 300),
       fee_note: String(h.fee_note ?? "").slice(0, 160),

@@ -67,7 +67,7 @@ export async function refreshDigest(ventureId: string) {
       const raw = input as unknown as Digest;
       digest = {
         summary: String(raw.summary ?? "").slice(0, 600),
-        topics: (raw.topics ?? [])
+        topics: (Array.isArray(raw.topics) ? raw.topics : [])
           .filter((t) => ids.has(String(t.message_id)))
           .slice(0, 8)
           .map((t) => ({ title: String(t.title).slice(0, 60), line: String(t.line ?? "").slice(0, 200), message_id: String(t.message_id), open: t.open === true })),
