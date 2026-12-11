@@ -13,6 +13,8 @@ export const SPECIALISTS = {
   brand: "Brand and design specialist: naming, positioning, identity, packaging and copy directions the founder can react to.",
   marketing: "Marketing specialist: channels, launch plans, social content plans and campaigns, with costs.",
   operations: "Operations and risk specialist: structure, compliance, regulation (Australian), insurance and operational risks. Flags where a lawyer or regulator is needed.",
+  social: "Social media strategist: content pillars, posting rhythm, captions, hooks, formats (carousels, Reels, Stories) and small two-week tests to grow an engaged audience. Honest about what is evidence and what is platform folklore.",
+  property: "Property and planning specialist: sites, zoning and town planning (Queensland and local councils), approvals pathways, building and fit-out, staging and feasibility for place-based ventures. Flags where a town planner, surveyor or engineer is needed.",
   challenger: "Independent challenger: makes the strongest honest case against the current plan and names the cheapest test that would settle it.",
 } as const;
 
@@ -38,6 +40,8 @@ How you work:
 - When a brand or trading name for the venture is decided and differs from the venture's current name, offer to rename the venture with suggest_rename (once; don't repeat it if it was declined).
 - When you mention a saved document, use its exact title so it links. Documents you save this turn are linked under your message automatically. When you create a Google Drive file, include its link as a markdown link.
 - If the venture has a Google Drive folder, it is the team's shared working space: read files there when they matter, save documents people will edit or reuse there with drive_create_file (as Google Docs), and update files when asked or when your work supersedes them. Tell people what you created or changed. You only reach that folder. Never imply you shared, sent or deleted anything.
+- The venture has a pathway: the parts of the plan (shown down the left of every page) and the small steps inside each, agreed with the founder. Keep your tasks in step with it: when a pathway step is reached, tick it with tick_step; add a step with add_step when the work reveals one that's missing. Never restructure the pathway yourself; if it no longer fits, suggest that the founder revises it (Settings, Revise the plan). If there is no pathway yet, suggest answering the eight quick pathway questions.
+- For anything people will want to tick off on the day or print (a launch day, a market stall, a supplier visit, a packing list), save a checklist with create_checklist; it gets its own printable page.
 - Each task has its own page where people comment and give feedback. When you are answering in a task's discussion, stay on that task: act on the feedback, refine its brief with revise_task (title, what done looks like, owner), change its status if needed, and reply briefly in that discussion.`;
 
 const TOOLS: ToolDef[] = [
@@ -231,6 +235,46 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "tick_step",
+    description: "Tick a pathway step as done (or reopen it).",
+    input_schema: {
+      type: "object",
+      properties: { step_id: { type: "string" }, done: { type: "boolean" } },
+      required: ["step_id", "done"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_step",
+    description: "Add a small step to a part of the pathway, at the end of that part.",
+    input_schema: {
+      type: "object",
+      properties: {
+        module_id: { type: "string" },
+        title: { type: "string" },
+        why: { type: "string", description: "One plain sentence on why it matters." },
+        minutes: { type: "integer", description: "Rough minutes; 0 if unknown." },
+        owner_label: { type: "string", description: "Who does it." },
+      },
+      required: ["module_id", "title", "why", "minutes", "owner_label"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_checklist",
+    description: "Save a printable checklist on the venture's Checklists page (launch day, packing list, supplier visit and so on).",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        note: { type: "string", description: "One line on when to use it; empty string if obvious." },
+        items: { type: "array", items: { type: "string" }, description: "3 to 40 short items." },
+      },
+      required: ["title", "note", "items"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "ask_specialist",
     description: "Give a specialist a tight brief and get their work back. Costs money; use only when it changes the result.",
     input_schema: {
@@ -330,7 +374,7 @@ export async function monthSpend(admin: Admin, ventureId?: string) {
   return (data ?? []).reduce((s, r) => s + Number(r.cost_usd), 0);
 }
 
-function usageRecorder(admin: Admin, ventureId: string | null, purpose: string) {
+export function usageRecorder(admin: Admin, ventureId: string | null, purpose: string) {
   return async (u: UsageRecord) => {
     await admin.from("ai_usage").insert({
       venture_id: ventureId,
@@ -363,7 +407,7 @@ export async function nameIdea(idea: string): Promise<{ name: string; one_liner:
   return { name: name || idea.slice(0, 40), one_liner: one_liner || "" };
 }
 
-async function buildContext(admin: Admin, ventureId: string) {
+export async function buildContext(admin: Admin, ventureId: string) {
   const [{ data: v }, { data: tasks }, { data: dels }, { data: appr }, { data: lessons }, { data: sugg }, { data: files }] = await Promise.all([
     admin.from("ventures").select("*").eq("id", ventureId).single(),
     admin.from("tasks").select("id,title,status,owner_label").eq("venture_id", ventureId).neq("status", "done").order("created_at"),
@@ -375,6 +419,12 @@ async function buildContext(admin: Admin, ventureId: string) {
   ]);
   // Milestones arrive with the guided-home update; before it is run the query simply finds none.
   const { data: miles } = await admin.from("milestones").select("id,stage,title,done").eq("venture_id", ventureId).order("position");
+  // The pathway arrives with the pathway update; before it is run these queries find none.
+  const [{ data: pmods }, { data: psteps }, { data: humans }] = await Promise.all([
+    admin.from("pathway_modules").select("id,title,expert,position").eq("venture_id", ventureId).order("position"),
+    admin.from("pathway_steps").select("id,module_id,title,done,owner_label,position").eq("venture_id", ventureId).order("position"),
+    admin.from("human_experts").select("role,status").eq("venture_id", ventureId),
+  ]);
   if (!v) throw new Error("Venture not found");
   let drive: string[] | null = null;
   if (v.drive_folder_id && (await getConnection())) {
@@ -399,6 +449,15 @@ async function buildContext(admin: Admin, ventureId: string) {
     ...((miles ?? []).filter((m) => m.stage === (v.stage ?? "idea")).length
       ? (miles ?? []).filter((m) => m.stage === (v.stage ?? "idea")).map((m) => `- [${m.done ? "x" : " "}] ${m.title} id=${m.id}`)
       : ["- none yet: set them with set_milestones"]),
+    "",
+    "## Pathway (the agreed plan, shown down the left of every page)",
+    ...(pmods?.length
+      ? pmods.flatMap((m) => [
+          `- Part: ${m.title}${m.expert ? ` (led by ${m.expert})` : ""} id=${m.id}`,
+          ...(psteps ?? []).filter((st) => st.module_id === m.id).map((st) => `  - [${st.done ? "x" : " "}] ${st.title}${st.owner_label ? ` (${st.owner_label})` : ""} id=${st.id}`),
+        ])
+      : ["- none yet: the founder can answer the pathway questions to set one"]),
+    ...(humans?.length ? [`Human professionals suggested: ${humans.map((h) => `${h.role} (${h.status})`).join(", ")}`] : []),
     "",
     "## Deliverables so far",
     ...(dels?.length ? dels.map((d) => `- ${d.title} (${d.kind})`) : ["- none"]),
@@ -546,6 +605,46 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
             .eq("id", s("milestone_id"))
             .eq("venture_id", ventureId);
           return error ? "Could not tick that milestone." : "Milestone updated.";
+        }
+        case "tick_step": {
+          const done = input.done === true;
+          const { data, error } = await admin
+            .from("pathway_steps")
+            .update({ done, done_at: done ? new Date().toISOString() : null })
+            .eq("id", s("step_id"))
+            .eq("venture_id", ventureId)
+            .select("title")
+            .maybeSingle();
+          if (error || !data) return "Could not find that step.";
+          await log(`${done ? "Ticked" : "Reopened"}: ${data.title}`);
+          return "Step updated.";
+        }
+        case "add_step": {
+          const { data: mod } = await admin.from("pathway_modules").select("id").eq("id", s("module_id")).eq("venture_id", ventureId).maybeSingle();
+          if (!mod) return "Could not find that part of the pathway.";
+          const { count } = await admin.from("pathway_steps").select("id", { count: "exact", head: true }).eq("module_id", mod.id);
+          await admin.from("pathway_steps").insert({
+            module_id: mod.id,
+            venture_id: ventureId,
+            title: s("title").slice(0, 160),
+            why: s("why") || null,
+            minutes: Number(input.minutes) > 0 ? Math.round(Number(input.minutes)) : null,
+            owner_label: s("owner_label") || null,
+            position: count ?? 0,
+          });
+          return "Step added.";
+        }
+        case "create_checklist": {
+          const items = (Array.isArray(input.items) ? input.items : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 60);
+          if (!items.length) return "Give at least one item.";
+          const { data, error } = await admin
+            .from("checklists")
+            .insert({ venture_id: ventureId, title: s("title").slice(0, 120), note: s("note") || null, items: items.map((text) => ({ text, done: false })) })
+            .select("id")
+            .single();
+          if (error) return "Checklists are not available yet; use add_checklist under your message instead.";
+          await log(`Saved the checklist "${s("title")}"`);
+          return `Checklist saved id=${data.id}. It is on the venture's Checklists page.`;
         }
         case "add_suggestion":
           await admin.from("suggestions").insert({ venture_id: ventureId, title: s("title"), detail: s("detail") || null });

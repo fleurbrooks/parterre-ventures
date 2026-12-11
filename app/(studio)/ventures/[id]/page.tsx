@@ -11,6 +11,7 @@ import { DraftText } from "@/components/Draft";
 import { MessageBlocks, type Msg } from "@/components/Message";
 import { SubmitButton } from "@/components/SubmitButton";
 import { stillNeedsAnswer } from "@/lib/blocks";
+import { MOODS, currentModule, loadPathway, nextStep } from "@/lib/pathway";
 
 export const maxDuration = 300;
 
@@ -127,6 +128,13 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
       .order("created_at", { ascending: false })
       .limit(60),
   ]);
+
+  const modules = seeTasks ? await loadPathway(supabase, id) : [];
+  const pathwayStatus: string = v.pathway_status ?? "none";
+  const moods = MOODS.map((m) => {
+    const mod = currentModule(modules, m.kinds);
+    return mod ? { ...m, mod, step: nextStep(mod) } : null;
+  }).filter((m) => m !== null);
 
   const pmMsgs = (pmRes.data ?? []) as unknown as Msg[];
   // Questions and tick-boxes from the Project Manager that still need someone.
@@ -266,6 +274,41 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
           <Garden />
         </div>
       </section>
+
+      {moods.length > 0 && (
+        <section className="stack no-print" style={{ gap: 12 }} aria-labelledby="mood">
+          <h2 id="mood" className="eyebrow">Where would you like to work today?</h2>
+          <div className="moods">
+            {moods.map((m) => (
+              <Link key={m.key} className="mood" href={`/ventures/${id}/pathway/${m.mod.id}`}>
+                {m.label}
+                <span>
+                  {m.mod.title}
+                  {m.step ? `: ${m.step.title}` : ""}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {modules.length === 0 && canTick && pathwayStatus !== "drafting" && (
+        <section className="card wash no-print" aria-labelledby="planit">
+          <h2 id="planit" className="h-serif" style={{ fontSize: 24 }}>
+            {pathwayStatus === "proposed" ? "Your pathway is ready to look over" : "Plan your pathway"}
+          </h2>
+          <p className="muted" style={{ margin: 0 }}>
+            {pathwayStatus === "proposed"
+              ? "Your PM has mapped out the parts of this venture and the small steps in each. Have a look, change anything, then use it."
+              : "Eight quick questions, about five minutes. Your PM then maps out the parts of this venture and the small steps in each, so you always know what's next and can jump to the part you feel like."}
+          </p>
+          <div>
+            <Link className="btn big" href={`/ventures/${id}/plan`}>
+              {pathwayStatus === "proposed" ? "Look over the plan" : "Answer the questions"}
+            </Link>
+          </div>
+        </section>
+      )}
 
       <section className="stack" style={{ gap: 18 }} aria-labelledby="path">
         <div className="spread" style={{ alignItems: "baseline" }}>

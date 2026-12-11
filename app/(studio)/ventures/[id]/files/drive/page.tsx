@@ -2,25 +2,29 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/lib/auth";
 import { createAndLinkDriveFolder, linkDriveFolder } from "@/app/actions";
-import { getConnection, getItem, listChildren, type DriveItem } from "@/lib/google/drive";
+import { linkDriveFolderFromLink } from "@/app/pathway-actions";
+import { getConnection, getItem, listChildren, listSharedFolders, type DriveItem } from "@/lib/google/drive";
 import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Choose a Drive folder" };
 
 /** Fleur browses her Drive folders and picks (or makes) the one for this venture. */
-export default async function ChooseDriveFolder({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ in?: string }> }) {
+export default async function ChooseDriveFolder({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ in?: string; problem?: string }> }) {
   const { id } = await params;
-  const { in: inId } = await searchParams;
+  const { in: inId, problem: linkProblem } = await searchParams;
   const { supabase } = await requireOwner();
   if (!(await getConnection())) redirect("/settings#drive");
   const { data: v } = await supabase.from("ventures").select("name,drive_folder_id").eq("id", id).single();
 
   const here = inId || "root";
+  const shared = here === "shared";
   let current: DriveItem | null = null;
   let folders: DriveItem[] = [];
   let problem = false;
   try {
-    [current, folders] = await Promise.all([here === "root" ? Promise.resolve(null) : getItem(here), listChildren(here, { foldersOnly: true })]);
+    [current, folders] = shared
+      ? [null, await listSharedFolders()]
+      : await Promise.all([here === "root" ? Promise.resolve(null) : getItem(here), listChildren(here, { foldersOnly: true })]);
   } catch {
     problem = true;
   }
@@ -37,7 +41,9 @@ export default async function ChooseDriveFolder({ params, searchParams }: { para
       <div className="card stack">
         <div className="row" style={{ alignItems: "center", justifyContent: "space-between" }}>
           <p style={{ margin: 0 }}>
-            <Link href={`/ventures/${id}/files/drive`}>My Drive</Link>
+            {here !== "root" ? <Link href={`/ventures/${id}/files/drive`}>My Drive</Link> : <strong>My Drive</strong>}
+            {" · "}
+            {shared ? <strong>Shared with me</strong> : <Link href={`/ventures/${id}/files/drive?in=shared`}>Shared with me</Link>}
             {current && (
               <>
                 {" / "}
@@ -72,6 +78,23 @@ export default async function ChooseDriveFolder({ params, searchParams }: { para
         </div>
       </div>
 
+      <form action={linkDriveFolderFromLink.bind(null, id)} className="card stack">
+        <h3>Or paste a folder link</h3>
+        <p className="small muted" style={{ margin: 0 }}>
+          Works for someone else&apos;s folder too: ask them to share it with your Google account as an Editor first.
+        </p>
+        {linkProblem && (
+          <p className="small" style={{ color: "var(--alert)", margin: 0 }}>
+            {linkProblem === "link" ? "That doesn't look like a Drive folder link." : linkProblem === "notfolder" ? "That link is to a file, not a folder." : "That folder isn't shared with your Google account yet."}
+          </p>
+        )}
+        <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+          <input name="link" required aria-label="Folder link" placeholder="https://drive.google.com/drive/folders/…" />
+          <SubmitButton pending="Linking…">Use it</SubmitButton>
+        </div>
+      </form>
+
+      {!shared && (
       <form action={createAndLinkDriveFolder.bind(null, id, here)} className="card stack">
         <h3>Or make a new folder {current ? `inside ${current.name}` : "in My Drive"}</h3>
         <label>
@@ -82,6 +105,7 @@ export default async function ChooseDriveFolder({ params, searchParams }: { para
           <SubmitButton pending="Creating…">Create and use it</SubmitButton>
         </div>
       </form>
+      )}
 
       <p className="small">
         <Link href={`/ventures/${id}/files`}>Back to Files</Link>

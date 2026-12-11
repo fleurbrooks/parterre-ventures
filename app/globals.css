@@ -44,7 +44,7 @@ p { margin: 0; }
   backdrop-filter: saturate(1.4) blur(12px);
   border-bottom: 1px solid var(--line);
 }
-.topbar-inner { max-width: 1120px; margin: 0 auto; padding: 10px clamp(16px, 4vw, 32px); display: flex; align-items: center; gap: 14px; }
+.topbar-inner { max-width: 1240px; margin: 0 auto; padding: 10px clamp(16px, 4vw, 32px); display: flex; align-items: center; gap: 14px; }
 .wordmark { display: flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; }
 .wordmark span { font-family: var(--serif); font-weight: 500; font-size: 20px; }
 
@@ -80,7 +80,7 @@ p { margin: 0; }
 }
 
 /* ── Page ──────────────────────────────────────────── */
-.page { max-width: 1120px; margin: 0 auto; padding: clamp(28px, 5vw, 56px) clamp(16px, 4vw, 32px) 120px; display: flex; flex-direction: column; gap: 36px; }
+.page { max-width: 1240px; margin: 0 auto; padding: clamp(28px, 5vw, 56px) clamp(16px, 4vw, 32px) 120px; display: flex; flex-direction: column; gap: 36px; }
 .eyebrow { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; font-family: var(--sans); }
 .lede { font-family: var(--serif); font-size: clamp(19px, 2.1vw, 23px); line-height: 1.35; color: var(--muted); max-width: 760px; }
 .muted { color: var(--muted); }
@@ -406,6 +406,86 @@ button.milestone:hover { border-color: var(--line-strong); }
 .doc-title { font-weight: 600; }
 .prose a.doc-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font-weight: inherit; }
 
+/* ── Your pathway: the venture's parts down the left ── */
+.venture-grid { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 1fr); gap: clamp(24px, 3vw, 40px); align-items: start; }
+.venture-main { min-width: 0; }
+.pathway { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow-y: auto; background: var(--white); border: 1px solid var(--line); border-radius: 16px; padding: 8px; }
+.pw-wrap > summary { list-style: none; cursor: default; }
+.pw-wrap > summary::-webkit-details-marker { display: none; }
+.pw-head { padding: 12px 12px 10px; display: block; }
+.pw-title { display: block; font-family: var(--serif); font-size: 21px; font-weight: 500; }
+.pw-sub { display: block; font-size: 13px; color: var(--muted); }
+.pw-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pw-mod > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; border-radius: 10px; font-size: 14.5px; font-weight: 600; }
+.pw-mod > summary::-webkit-details-marker { display: none; }
+.pw-mod > summary:hover { background: var(--wash); }
+.pw-mod[open] > summary { background: var(--wash); color: var(--accent); }
+.pw-ring { flex: none; }
+.pw-name { flex: 1; min-width: 0; }
+.pw-count { font-size: 12.5px; color: var(--muted); white-space: nowrap; font-weight: 600; }
+.pw-steps { list-style: none; margin: 4px 0 8px; padding: 0 0 0 14px; font-size: 13.5px; }
+.pw-steps form { margin: 0; }
+.pw-steps button, .pw-static { all: unset; box-sizing: border-box; display: flex; gap: 9px; align-items: flex-start; width: 100%; padding: 6px 8px; border-radius: 8px; color: var(--ink); cursor: pointer; line-height: 1.4; }
+.pw-static { cursor: default; }
+.pw-steps button:hover { background: var(--paper); }
+.pw-steps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pw-steps li.on span:last-child { color: var(--muted); }
+.pw-box { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 5px; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: #fff; }
+.pw-box.on { background: var(--accent); border-color: var(--accent); }
+.pw-open { padding: 6px 8px 2px; }
+.pw-open a { font-weight: 600; font-size: 13.5px; }
+.pw-empty { padding: 4px 12px 14px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.pw-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 12px 12px 8px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 13.5px; font-weight: 600; }
+@media (max-width: 900px) {
+  .venture-grid { grid-template-columns: minmax(0, 1fr); }
+  .pathway { position: static; max-height: none; }
+  .pw-wrap > summary { cursor: pointer; }
+  .pw-head { display: flex; align-items: center; }
+  .pw-head > span { flex: 1; }
+  .pw-head::after { content: "Hide"; font-size: 13px; color: var(--accent); font-weight: 600; }
+  .pw-wrap:not([open]) .pw-head::after { content: "Show"; }
+}
+
+/* "Where would you like to work today?" */
+.moods { display: flex; flex-wrap: wrap; gap: 10px; }
+.mood { display: inline-flex; flex-direction: column; gap: 2px; min-height: 44px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--white); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14.5px; }
+.mood span { font-weight: 400; font-size: 13px; color: var(--muted); }
+.mood:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Plan, team, checklists, settings */
+.q { display: flex; flex-direction: column; gap: 8px; }
+.q legend, .q > span.q-label { font-weight: 600; font-size: 16px; padding: 0; }
+.q .hint { font-size: 14px; color: var(--muted); }
+.q fieldset { border: 0; padding: 0; margin: 0; }
+.opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.opts label { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); min-height: 44px; cursor: pointer; }
+.opts label:has(input:checked) { border-color: var(--accent); background: var(--wash); color: var(--accent); }
+.opts input { width: auto; min-height: 0; margin: 0; accent-color: var(--accent); }
+.plan-mod { border: 1px solid var(--line); border-radius: 14px; background: var(--white); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+.plan-mod:has(input[name=keep]:not(:checked)) { opacity: 0.55; }
+.plan-mod ol { margin: 0; padding-left: 20px; font-size: 14.5px; }
+.plan-mod ol li { margin-bottom: 4px; }
+.plan-mod .why { color: var(--muted); font-size: 13.5px; }
+.chip { display: inline-block; font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--wash); color: var(--accent); white-space: nowrap; }
+.people { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.person { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
+.person .av { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; }
+.person b { display: block; }
+.person .sub { display: block; font-size: 13.5px; color: var(--muted); }
+.checklist { list-style: none; margin: 0; padding: 0; }
+.checklist li { border-bottom: 1px solid var(--line); }
+.checklist button, .checklist .static { all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px 4px; cursor: pointer; font-size: 16px; }
+.checklist .static { cursor: default; }
+.checklist .pw-box { width: 20px; height: 20px; margin-top: 2px; }
+.checklist li.on span:last-child { color: var(--muted); text-decoration: line-through; }
+.conn { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.conn .card { gap: 8px; }
+@media print {
+  .venture-grid { display: block; }
+  .pathway, .moods { display: none !important; }
+  .checklist button, .checklist .static { padding: 8px 0; }
+  .checklist .pw-box { border: 1.5px solid #333; background: #fff !important; color: #333; }
+}
 /* The PM's offer to rename a venture */
 .rename-card { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 7%, var(--white)); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); }
 .rename-name { font-family: var(--serif); font-size: 28px; font-weight: 500; margin: 0; line-height: 1.1; }
