@@ -45,7 +45,7 @@ export function inviteEmail(opts: { ventureName: string; accent: string; inviter
 <tr><td style="padding:24px 32px 28px;border-top:1px solid #DCE6E3">
 <table role="presentation" cellpadding="0" cellspacing="0"><tr>
 <td><img src="${esc(siteUrl)}/icon-192.png" width="28" height="28" alt="" style="display:block;border-radius:7px"></td>
-<td style="padding-left:10px;font-family:Newsreader,Georgia,serif;font-size:16px;color:#2F6B67">Parterre Ventures</td>
+<td style="padding-left:10px;font-family:Newsreader,Georgia,serif;font-size:16px;color:#2F6B67">Parterre Ventures <span style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#4F5E62">&nbsp;·&nbsp; The Studio</span></td>
 </tr></table>
 </td></tr>
 </table></td></tr></table></body></html>`,

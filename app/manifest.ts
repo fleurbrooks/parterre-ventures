@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Parterre Ventures",
-    short_name: "Parterre",
+    name: "Parterre Ventures · The Studio",
+    short_name: "The Studio",
     description: "Fleur's venture studio",
     start_url: "/",
     display: "standalone",

@@ -7,10 +7,10 @@ const serif = Newsreader({ subsets: ["latin"], weight: ["400", "500"], variable:
 const sans = Manrope({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
-  title: { default: "Parterre Ventures", template: "%s · Parterre Ventures" },
+  title: { default: "Parterre Ventures · The Studio", template: "%s · Parterre Ventures" },
   description: "Fleur's venture studio.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Parterre", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "The Studio", statusBarStyle: "default" },
   robots: { index: false, follow: false },
 };
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireProfile } from "@/lib/auth";
 import { accentFor, firstName } from "@/lib/journey";
-import { Logo } from "@/components/Logo";
+import { BrandLockup } from "@/components/BrandLockup";
 import { SiteSwitcher } from "@/components/SiteSwitcher";
 import { signOut } from "@/app/actions";
 
@@ -19,15 +19,14 @@ export default async function StudioLayout({ children }: { children: React.React
     accent: accentFor(v),
     hint: waiting.has(v.id) && profile.is_owner ? "Ready for you" : v.status === "paused" ? "Resting" : "Working",
   }));
-  const studioLabel = profile.is_owner ? "Studio" : sites.length > 1 ? "All your projects" : null;
+  const studioLabel = profile.is_owner ? "The Studio" : sites.length > 1 ? "All your projects" : null;
 
   return (
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <Link href="/" className="wordmark" aria-label="Parterre home">
-            <Logo size={28} />
-            <span>Parterre</span>
+          <Link href="/" aria-label="Parterre Ventures, The Studio: home" style={{ textDecoration: "none" }}>
+            <BrandLockup size={28} />
           </Link>
           <SiteSwitcher sites={sites} studioLabel={studioLabel} />
           <details className="menu" style={{ marginLeft: "auto" }}>

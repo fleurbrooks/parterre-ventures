@@ -813,8 +813,9 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
       venture_id: ventureId,
       author_type: "system",
       ...(opts.taskId ? { task_id: opts.taskId } : {}),
-      body: `The Project Manager hit an error and stopped: ${(e as Error).message}. Post again to retry.`,
+      body: "Your Project Manager couldn't finish that reply. Nothing you sent was lost. Send your message again in a minute, or reply here, and it will pick up from where it stopped.",
     });
+    console.error("Project Manager run failed", ventureId, e);
   } finally {
     await admin.from("ventures").update({ pm_busy: false }).eq("id", ventureId);
   }
