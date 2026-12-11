@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
 import { when } from "@/lib/format";
-import { addLink, removeFile } from "@/app/actions";
+import { addLink, removeFile, unlinkDriveFolder } from "@/app/actions";
+import { getConnection, kindLabel, listChildren, type DriveItem } from "@/lib/google/drive";
+import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Uploader } from "@/components/Uploader";
@@ -48,6 +50,20 @@ export default async function Files({ params }: { params: Promise<{ id: string }
     const { data: urls } = await supabase.storage.from("venture-files").createSignedUrls(paths, 3600);
     for (const u of urls ?? []) if (u.path && u.signedUrl) signed.set(u.path, u.signedUrl);
   }
+  // Google Drive: the venture's linked folder, if any.
+  const { data: v } = await supabase.from("ventures").select("drive_folder_id,drive_folder_name").eq("id", id).maybeSingle();
+  const google = await getConnection();
+  let driveItems: DriveItem[] | null = null;
+  let driveProblem = false;
+  if (google && v?.drive_folder_id) {
+    try {
+      driveItems = await listChildren(v.drive_folder_id);
+    } catch {
+      driveProblem = true;
+    }
+  }
+  const showDrive = access.isOwner || (google && v?.drive_folder_id && driveItems);
+
   const reading = files.some((f) => !f.summary && Date.now() - new Date(f.created_at).getTime() < 5 * 60_000);
 
   return (
@@ -76,6 +92,55 @@ export default async function Files({ params }: { params: Promise<{ id: string }
             </form>
           </section>
         </div>
+      )}
+
+      {showDrive && (
+        <section className="stack" style={{ gap: 0 }} aria-labelledby="drive" id="drive">
+          <h2 id="drive" className="section-title">
+            Google Drive{v?.drive_folder_name ? ` · ${v.drive_folder_name}` : ""}
+          </h2>
+          {!google ? (
+            <p className="muted" style={{ paddingTop: 12 }}>
+              Connect Google Drive in <Link href="/settings#drive">Settings</Link> to give this venture a Drive folder its Project Manager can read, add to and edit.
+            </p>
+          ) : !v?.drive_folder_id ? (
+            <div className="row" style={{ paddingTop: 12, alignItems: "center" }}>
+              <p className="muted" style={{ margin: 0 }}>Choose a Drive folder for this venture. Its Project Manager will read, add and edit files there.</p>
+              <Link className="btn" href={`/ventures/${id}/files/drive`}>
+                Choose a folder
+              </Link>
+            </div>
+          ) : (
+            <>
+              <div className="rows">
+                {driveProblem && <p className="muted" style={{ paddingTop: 12 }}>The Drive folder can&apos;t be opened right now. It may have been moved or the connection needs renewing in Settings.</p>}
+                {driveItems && driveItems.length === 0 && <p className="muted" style={{ paddingTop: 12 }}>The folder is empty. Files your Project Manager creates will appear here.</p>}
+                {(driveItems ?? []).slice(0, 50).map((d) => (
+                  <a key={d.id} href={d.webViewLink ?? "#"} target="_blank" rel="noreferrer">
+                    <span>
+                      {d.name}
+                      <span className="sub">{kindLabel(d.mimeType)}</span>
+                    </span>
+                    {d.modifiedTime && <span className="meta">{when(d.modifiedTime)}</span>}
+                  </a>
+                ))}
+              </div>
+              {access.isOwner && (
+                <form className="row" style={{ paddingTop: 12 }}>
+                  <a className="btn ghost" href={`https://drive.google.com/drive/folders/${v.drive_folder_id}`} target="_blank" rel="noreferrer">
+                    Open in Drive
+                  </a>
+                  <Link className="btn ghost" href={`/ventures/${id}/files/drive`}>
+                    Change folder
+                  </Link>
+                  <button className="btn quiet" formAction={unlinkDriveFolder.bind(null, id)}>
+                    Unlink
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </section>
       )}
 
       <section className="stack" style={{ gap: 14 }} aria-labelledby="files">

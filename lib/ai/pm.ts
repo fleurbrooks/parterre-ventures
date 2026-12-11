@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runAgent, type ToolDef, type Turn, type UsageRecord } from "./llm";
+import { assertInside, createFile, createFolder, getConnection, kindLabel, listChildren, outline, readText, updateFile } from "@/lib/google/drive";
 import { describeBlocks, parseBlocks, type Block, type Responses } from "@/lib/blocks";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -33,6 +34,7 @@ How you work:
 - End every turn with a short, warm message in plain markdown (short paragraphs, a few bullets at most, no headings): what you did, what you're doing next (without being asked) and anything you need. Keep it under about 120 words; detail belongs in deliverables.
 - Never write questions or to-do lists as text in your message. Put each question with clear answers in ask_choice (people answer with one tap) and anything people should tick off in add_checklist. Questions with no fixed answers can stay in the text; people reply in a thread under your message.
 - Answers people give (ticked items, choices, thread replies) appear in the conversation; act on them.
+- If the venture has a Google Drive folder, it is the team's shared working space: read files there when they matter, save documents people will edit or reuse there with drive_create_file (as Google Docs), and update files when asked or when your work supersedes them. Tell people what you created or changed. You only reach that folder. Never imply you shared, sent or deleted anything.
 - Each task has its own page where people comment and give feedback. When you are answering in a task's discussion, stay on that task: act on the feedback, refine its brief with revise_task (title, what done looks like, owner), change its status if needed, and reply briefly in that discussion.`;
 
 const TOOLS: ToolDef[] = [
@@ -212,6 +214,59 @@ const TOOLS: ToolDef[] = [
   },
 ];
 
+const DRIVE_TOOLS: ToolDef[] = [
+  {
+    name: "drive_list",
+    description: "List what is inside the venture's Google Drive folder, or a folder within it.",
+    input_schema: {
+      type: "object",
+      properties: { folder_id: { type: "string", description: "A folder id inside the venture's folder; empty string for the venture's folder itself." } },
+      required: ["folder_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "drive_read",
+    description: "Read a file in the venture's Drive folder as text (Google Docs as markdown, Sheets as CSV).",
+    input_schema: { type: "object", properties: { file_id: { type: "string" } }, required: ["file_id"], additionalProperties: false },
+  },
+  {
+    name: "drive_create_file",
+    description: "Create a file in the venture's Drive folder. as='doc' makes a Google Doc from markdown (best for documents people will edit); as='text' saves a plain file (use a .md, .txt or .csv name).",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        content: { type: "string", description: "Markdown for a doc; the file's text otherwise." },
+        as: { type: "string", enum: ["doc", "text"] },
+        folder_id: { type: "string", description: "A folder inside the venture's folder; empty string for the venture's folder." },
+      },
+      required: ["name", "content", "as", "folder_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "drive_update_file",
+    description: "Replace the whole content of a Google Doc (from markdown) or text file in the venture's Drive folder. Read it first and keep what should stay. Drive keeps the earlier version in its history.",
+    input_schema: {
+      type: "object",
+      properties: { file_id: { type: "string" }, content: { type: "string" } },
+      required: ["file_id", "content"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "drive_create_folder",
+    description: "Create a folder inside the venture's Drive folder (or a folder within it) to keep things tidy.",
+    input_schema: {
+      type: "object",
+      properties: { name: { type: "string" }, parent_id: { type: "string", description: "Empty string for the venture's folder." } },
+      required: ["name", "parent_id"],
+      additionalProperties: false,
+    },
+  },
+];
+
 export async function getSettings(admin: Admin) {
   const { data } = await admin.from("studio_settings").select("*").eq("id", 1).single();
   return data as {
@@ -280,6 +335,15 @@ async function buildContext(admin: Admin, ventureId: string) {
   // Milestones arrive with the guided-home update; before it is run the query simply finds none.
   const { data: miles } = await admin.from("milestones").select("id,stage,title,done").eq("venture_id", ventureId).order("position");
   if (!v) throw new Error("Venture not found");
+  let drive: string[] | null = null;
+  if (v.drive_folder_id && (await getConnection())) {
+    try {
+      const items = await outline(v.drive_folder_id);
+      drive = [`Folder "${v.drive_folder_name ?? "venture folder"}" id=${v.drive_folder_id}. Use the drive_ tools to read, add and edit files here.`, ...(items.length ? items : ["- (empty)"])];
+    } catch {
+      drive = ["The venture's Drive folder can't be reached right now; carry on without it."];
+    }
+  }
   const lines = [
     `# Venture: ${v.name}`,
     v.one_liner ? `One-liner: ${v.one_liner}` : "",
@@ -310,13 +374,14 @@ async function buildContext(admin: Admin, ventureId: string) {
         )
       : ["- none"]),
     "",
+    ...(drive ? ["## Google Drive folder", ...drive, ""] : []),
     "## Worth exploring (open suggestions)",
     ...(sugg?.length ? sugg.map((g) => `- [${g.status}] ${g.title}`) : ["- none"]),
     "",
     "## Studio library (approved, de-identified lessons from other ventures; check their assumptions still apply)",
     ...(lessons?.length ? lessons.map((l) => `- ${l.title}: ${l.body}`) : ["- none yet"]),
   ];
-  return { venture: v, context: lines.filter((l) => l !== undefined).join("\n") };
+  return { venture: v, hasDrive: Boolean(drive && v.drive_folder_id), context: lines.filter((l) => l !== undefined).join("\n") };
 }
 
 async function loadTurns(admin: Admin, ventureId: string, taskId?: string): Promise<Turn[]> {
@@ -385,6 +450,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
   try {
     const built = await buildContext(admin, ventureId);
     const venture = built.venture;
+    const driveRoot: string | null = built.hasDrive ? venture.drive_folder_id : null;
     let context = built.context;
     let turns = await loadTurns(admin, ventureId, opts.taskId);
     if (opts.taskId) {
@@ -515,6 +581,42 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
           blocks.push({ id: crypto.randomUUID().slice(0, 8), type: "checklist", title: s("title"), items });
           return "Checklist added under your message.";
         }
+        case "drive_list":
+        case "drive_read":
+        case "drive_create_file":
+        case "drive_update_file":
+        case "drive_create_folder": {
+          if (!driveRoot) return "This venture has no Google Drive folder.";
+          try {
+            if (name === "drive_list") {
+              // A folder outside the venture's folder is refused before anything is listed.
+              if (s("folder_id") && s("folder_id") !== driveRoot) await assertInside(s("folder_id"), driveRoot);
+              const items = await listChildren(s("folder_id") || driveRoot);
+              return items.length ? items.map((i) => `- ${kindLabel(i.mimeType)}: ${i.name} id=${i.id}`).join("\n") : "(empty)";
+            }
+            if (name === "drive_read") {
+              const { item, text } = await readText(s("file_id"), driveRoot);
+              return `# ${item.name}\n\n${text}`;
+            }
+            if (name === "drive_create_file") {
+              const f = await createFile(driveRoot, { name: s("name"), content: s("content"), as: s("as") === "text" ? "text" : "doc", folderId: s("folder_id") || undefined });
+              await log(`Created "${f.name}" in Google Drive`);
+              return `Created "${f.name}" id=${f.id} ${f.webViewLink ?? ""}`;
+            }
+            if (name === "drive_update_file") {
+              const f = await updateFile(s("file_id"), driveRoot, s("content"));
+              await log(`Updated "${f.name}" in Google Drive`);
+              return `Updated "${f.name}".`;
+            }
+            const parent = s("parent_id") || driveRoot;
+            if (parent !== driveRoot) await assertInside(parent, driveRoot);
+            const f = await createFolder(s("name"), parent);
+            await log(`Created the folder "${f.name}" in Google Drive`);
+            return `Folder created id=${f.id}`;
+          } catch (e) {
+            return `Drive: ${(e as Error).message}`;
+          }
+        }
         case "suggest_lesson":
           await admin.from("library_items").insert({ title: s("title"), body: s("body"), source_note: s("source_note"), approved: false });
           return "Lesson suggested for the Studio library.";
@@ -528,7 +630,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
       system: PM_SYSTEM,
       context,
       turns,
-      tools: TOOLS,
+      tools: driveRoot ? [...TOOLS, ...DRIVE_TOOLS] : TOOLS,
       execute,
       effort: "medium",
       maxSteps: 10,
