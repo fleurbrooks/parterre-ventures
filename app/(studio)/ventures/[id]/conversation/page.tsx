@@ -4,7 +4,7 @@ import { requireProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ventureAccess } from "@/lib/access";
 import { aud, when } from "@/lib/format";
-import { parseBlocks, type Responses } from "@/lib/blocks";
+import { parseBlocks, stillNeedsAnswer } from "@/lib/blocks";
 import { postMessage } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { MessageCard, type Msg } from "@/components/Message";
@@ -34,10 +34,7 @@ const preview = (s: string) => {
   const t = s.replace(/[*_#>`[\]]/g, "").replace(/\s+/g, " ").trim();
   return t.length > 110 ? `${t.slice(0, 107).trimEnd()}…` : t;
 };
-const needsAnswer = (m: Msg) => {
-  const r = (m.responses ?? {}) as Responses;
-  return parseBlocks(m.blocks).some((b) => (b.type === "choice" ? !r[b.id]?.chose : (r[b.id]?.checked?.length ?? 0) < b.items.length));
-};
+
 const DECISION: Record<string, string> = { pending: "Waiting for a decision", approved: "Approved", declined: "Declined", question: "Question asked" };
 
 /** Talk to your PM: write at the top, past conversations folded by day, and everything related to hand. */
@@ -104,6 +101,8 @@ export default async function Conversation({
   // Just sent and no reply yet: keep checking so the reply appears without a refresh.
   const waiting = !!sent && !loadFailed && all.length > 0 && all[all.length - 1].author_type === "user";
   const top = all.filter((m) => !m.parent_id || !ids.has(m.parent_id));
+  // A question counts as answered once someone taps an answer, replies in its thread, or writes to the PM after it.
+  const needsAnswer = (m: Msg) => m.author_type === "pm" && stillNeedsAnswer(m, all);
 
   // Newest at the top, everywhere: days newest first, and newest first within each day.
   const days: { key: string; label: string; msgs: Msg[] }[] = [];

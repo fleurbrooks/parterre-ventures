@@ -10,7 +10,7 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { DraftText } from "@/components/Draft";
 import { MessageBlocks, type Msg } from "@/components/Message";
 import { SubmitButton } from "@/components/SubmitButton";
-import { parseBlocks, type Responses } from "@/lib/blocks";
+import { stillNeedsAnswer } from "@/lib/blocks";
 
 export const maxDuration = 300;
 
@@ -98,7 +98,7 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
     return res.error ? await q(cols) : res;
   };
 
-  const [tasksRes, apprRes, suggRes, delsRes, pmRes, milesRes] = await Promise.all([
+  const [tasksRes, apprRes, suggRes, delsRes, pmRes, milesRes, userRes] = await Promise.all([
     seeTasks ? loadTasks() : Promise.resolve({ data: [] as Task[] }),
     canDecide
       ? supabase.from("approvals").select("*,proposer:proposed_by(full_name,email)").eq("venture_id", id).eq("status", "pending").order("created_at")
@@ -119,14 +119,20 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
     seeTasks
       ? supabase.from("milestones").select("id,stage,title,done").eq("venture_id", id).eq("stage", v.stage ?? "idea").order("position")
       : Promise.resolve({ data: [] as Milestone[] }),
+    supabase
+      .from("messages")
+      .select("parent_id,author_type,created_at")
+      .eq("venture_id", id)
+      .eq("author_type", "user")
+      .order("created_at", { ascending: false })
+      .limit(60),
   ]);
 
   const pmMsgs = (pmRes.data ?? []) as unknown as Msg[];
   // Questions and tick-boxes from the Project Manager that still need someone.
-  const openAsks = pmMsgs.filter((m) => {
-    const r = (m.responses ?? {}) as Responses;
-    return parseBlocks(m.blocks).some((b) => (b.type === "choice" ? !r[b.id]?.chose : (r[b.id]?.checked?.length ?? 0) < b.items.length));
-  });
+  // Answered by a tap, a thread reply, or a later message to the PM.
+  const userMsgs = (userRes.data ?? []) as { parent_id: string | null; author_type: string; created_at: string }[];
+  const openAsks = pmMsgs.filter((m) => stillNeedsAnswer(m, userMsgs));
   const latest = pmMsgs.find((m) => !m.parent_id);
 
   const tasks = (tasksRes.data ?? []) as unknown as Task[];
