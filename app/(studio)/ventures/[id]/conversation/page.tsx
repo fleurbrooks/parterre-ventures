@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { ventureAccess } from "@/lib/access";
 import { aud, when } from "@/lib/format";
 import { parseBlocks, type Responses } from "@/lib/blocks";
@@ -58,9 +59,28 @@ export default async function Conversation({
 
   const cols = "id,parent_id,author_type,author_id,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)";
   // Discussions on individual steps live on each step's page.
-  let { data, error } = await supabase.from("messages").select(cols).eq("venture_id", id).is("task_id", null).order("created_at", { ascending: false }).limit(200);
-  if (error) ({ data, error } = await supabase.from("messages").select(cols).eq("venture_id", id).order("created_at", { ascending: false }).limit(200));
+  // Access was checked above, so read with the server's own client: the same read the PM uses.
+  const admin = createAdminClient();
+  let { data, error } = await admin.from("messages").select(cols).eq("venture_id", id).is("task_id", null).order("created_at", { ascending: false }).limit(200);
+  if (error) {
+    console.error("conversation: messages with task filter", error);
+    ({ data, error } = await admin.from("messages").select(cols).eq("venture_id", id).order("created_at", { ascending: false }).limit(200));
+  }
+  if (error) {
+    console.error("conversation: messages with authors", error);
+    // Last resort: the messages without author names.
+    const plain = await admin
+      .from("messages")
+      .select("id,parent_id,author_type,author_id,agent_name,body,blocks,responses,created_at")
+      .eq("venture_id", id)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    data = (plain.data ?? null) as unknown as typeof data;
+    error = plain.error;
+  }
+  if (error) console.error("conversation: messages", error);
   const loadFailed = !!error;
+  const loadReason = error?.message ?? "";
 
   const [stepTalk, dels, files, decisions] = await Promise.all([
     access.can("tasks", "view")
@@ -82,7 +102,7 @@ export default async function Conversation({
   const replies = new Map<string, Msg[]>();
   for (const m of all) if (m.parent_id && ids.has(m.parent_id)) replies.set(m.parent_id, [...(replies.get(m.parent_id) ?? []), m]);
   // Just sent and no reply yet: keep checking so the reply appears without a refresh.
-  const waiting = !!sent && all.length > 0 && all[all.length - 1].author_type === "user";
+  const waiting = !!sent && !loadFailed && all.length > 0 && all[all.length - 1].author_type === "user";
   const top = all.filter((m) => !m.parent_id || !ids.has(m.parent_id));
 
   // Fold the history by day, newest first; the latest day opens, and so does any day with a question waiting.
@@ -117,7 +137,9 @@ export default async function Conversation({
               <SentConfirmed draftKeys={[`msg-${id}`]} />
               <p className="eyebrow">Sent to your Project Manager</p>
               <p style={{ margin: 0 }}>
-                {waiting
+                {loadFailed
+                  ? "It was sent. The conversation below didn't load this time; refresh to see it."
+                  : waiting
                   ? "It's saved below under Today. The reply will appear right there, usually within a couple of minutes, and any new steps show up on Home. You can leave this page; the work carries on."
                   : "Your Project Manager has replied. It's below under Today."}
               </p>
@@ -169,6 +191,7 @@ export default async function Conversation({
               <div className="card problem-note" role="alert">
                 <p className="eyebrow">Couldn&apos;t load the conversation</p>
                 <p style={{ margin: 0 }}>Something went wrong fetching messages. Refresh the page in a moment; nothing has been lost.</p>
+                {loadReason && <p className="small muted" style={{ margin: 0 }}>Details: {loadReason}</p>}
               </div>
             )}
             {!loadFailed && days.length === 0 && (

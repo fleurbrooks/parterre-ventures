@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { ventureAccess } from "@/lib/access";
 import { when } from "@/lib/format";
 import { renderMarkdown } from "@/lib/markdown";
@@ -40,7 +41,7 @@ export default async function Step({
     supabase.from("tasks").select("*").eq("id", taskId).eq("venture_id", id).maybeSingle(),
     supabase.from("tasks").select("id,title,status,owner_label").eq("venture_id", id).neq("status", "done").neq("id", taskId).order("position").order("created_at").limit(6),
     access.can("conversation", "view")
-      ? supabase
+      ? createAdminClient()
           .from("messages")
           .select("id,parent_id,author_type,author_id,agent_name,body,blocks,responses,created_at,profiles:author_id(full_name,email)")
           .eq("task_id", taskId)
