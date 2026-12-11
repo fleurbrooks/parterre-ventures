@@ -23,9 +23,15 @@ export function DraftText({ draftKey, multiline = true, ...props }: { draftKey: 
 
 /** Forget saved drafts once the page confirms they arrived, and bring the confirmation into view. */
 export function SentConfirmed({ draftKeys }: { draftKeys: string[] }) {
+  const done = useRef(false);
+  const keys = draftKeys.join("|");
   useEffect(() => {
-    for (const k of draftKeys) localStorage.removeItem(store(k));
+    // Only once per visit: the page refreshes itself while a reply is on its way,
+    // and that must never move where the person has scrolled to.
+    if (done.current) return;
+    done.current = true;
+    for (const k of keys.split("|")) localStorage.removeItem(store(k));
     document.getElementById("sent")?.scrollIntoView({ block: "center" });
-  }, [draftKeys]);
+  }, [keys]);
   return null;
 }
