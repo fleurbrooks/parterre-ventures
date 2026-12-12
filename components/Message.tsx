@@ -1,4 +1,4 @@
-import { answerRename, chooseOption, replyInThread, toggleCheck } from "@/app/actions";
+import { answerChoiceOwn, answerRename, chooseOption, replyInThread, toggleCheck } from "@/app/actions";
 import Link from "next/link";
 import { linkDocs, parseBlocks, type Responses } from "@/lib/blocks";
 import { when } from "@/lib/format";
@@ -122,23 +122,47 @@ export function MessageBlocks({ m, canAnswer, ventureId, isOwner = false }: { m:
           );
         }
         return (
-          <form key={b.id} className="choice">
-            <p className="block-title">{b.question}</p>
-            <div className="row" style={{ gap: 8 }}>
-              {b.options.map((o) => (
-                <button
-                  key={o}
-                  className={`option${r.chose === o ? " on" : ""}`}
-                  formAction={chooseOption.bind(null, m.id, b.id, o)}
-                  disabled={!canAnswer || !!r.chose}
-                  aria-pressed={r.chose === o}
-                >
-                  {o}
-                </button>
-              ))}
-            </div>
-            {r.chose && <p className="small muted">Answered{r.by ? ` by ${r.by}` : ""}.</p>}
-          </form>
+          <div key={b.id} className="choice">
+            <form>
+              <p className="block-title">{b.question}</p>
+              <div className="row" style={{ gap: 8 }}>
+                {b.options.map((o) => (
+                  <button
+                    key={o}
+                    className={`option${r.chose === o && !r.own ? " on" : ""}`}
+                    formAction={chooseOption.bind(null, m.id, b.id, o)}
+                    disabled={!canAnswer || !!r.chose}
+                    aria-pressed={r.chose === o && !r.own}
+                  >
+                    {o}
+                  </button>
+                ))}
+              </div>
+            </form>
+            {!r.chose && canAnswer && (
+              <details className="own-answer">
+                <summary>Something else? Write your own answer or ask for other options</summary>
+                <form className="stack" style={{ gap: 8, marginTop: 8 }}>
+                  <input type="hidden" name="block" value={b.id} />
+                  <textarea name="own" rows={2} placeholder="Your answer, or what you'd like the options to cover" aria-label={`Your own answer to: ${b.question}`} />
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn small" name="mode" value="own" formAction={answerChoiceOwn.bind(null, m.id, b.id)}>
+                      Send my answer
+                    </button>
+                    <button className="btn ghost small" name="mode" value="more" formAction={answerChoiceOwn.bind(null, m.id, b.id)}>
+                      Suggest other options
+                    </button>
+                  </div>
+                </form>
+              </details>
+            )}
+            {r.chose && (
+              <p className="small muted">
+                {r.own ? (r.chose === "Asked for other options" ? "Asked for other options" : `Answered in words: “${r.chose}”`) : "Answered"}
+                {r.by ? ` by ${r.by}` : ""}.
+              </p>
+            )}
+          </div>
         );
       })}
     </div>
