@@ -59,6 +59,8 @@ export default async function VentureSite({ children, params }: { children: Reac
   const base = `/ventures/${id}`;
   const items = [
     { href: base, label: "Home", exact: true },
+    ...(access.can("money", "view") ? [{ href: `${base}/money`, label: "Money" }] : []),
+    ...(access.can("marketing", "view") ? [{ href: `${base}/marketing`, label: "Marketing" }] : []),
     ...(access.can("conversation", "view") ? [{ href: `${base}/conversation`, label: "PM chats" }] : []),
     ...(access.can("tasks", "view") || access.can("deliverables", "view") ? [{ href: `${base}/work`, label: "All work" }] : []),
     ...(access.can("deliverables", "view") ? [{ href: `${base}/files`, label: "Files" }] : []),

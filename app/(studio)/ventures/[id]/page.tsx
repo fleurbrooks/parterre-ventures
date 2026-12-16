@@ -14,6 +14,7 @@ import { DraftText } from "@/components/Draft";
 import { MessageBlocks, type Msg } from "@/components/Message";
 import { SubmitButton } from "@/components/SubmitButton";
 import { stillNeedsAnswer } from "@/lib/blocks";
+import { SpaceCards } from "@/components/SpaceCards";
 import { MOODS, currentModule, loadPathway, nextStep } from "@/lib/pathway";
 
 export const maxDuration = 300;
@@ -489,6 +490,8 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
           </details>
         </section>
       )}
+
+      <SpaceCards supabase={supabase} ventureId={id} money={access.can("money", "view")} marketing={access.can("marketing", "view")} />
 
       {suggestions.length > 0 && (
         <details className="fold wash">

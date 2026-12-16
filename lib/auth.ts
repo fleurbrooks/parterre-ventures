@@ -47,7 +47,7 @@ export async function requireOwner() {
   return ctx;
 }
 
-export const MODULES = ["conversation", "tasks", "deliverables", "approvals", "costs"] as const;
+export const MODULES = ["conversation", "tasks", "deliverables", "approvals", "costs", "money", "marketing"] as const;
 export type Module = (typeof MODULES)[number];
 export const LEVELS = ["none", "view", "propose", "edit"] as const;
 export type Level = (typeof LEVELS)[number];
@@ -58,4 +58,17 @@ export const MODULE_LABELS: Record<Module, string> = {
   deliverables: "Deliverables",
   approvals: "Approvals",
   costs: "AI costs",
+  money: "Money",
+  marketing: "Marketing",
+};
+
+/** What a new collaborator starts with, before the founder changes it. */
+export const DEFAULT_LEVEL: Record<Module, Level> = {
+  conversation: "edit",
+  tasks: "edit",
+  deliverables: "view",
+  approvals: "propose",
+  costs: "none",
+  money: "none",
+  marketing: "edit",
 };
