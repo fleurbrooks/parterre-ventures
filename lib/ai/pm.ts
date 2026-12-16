@@ -4,6 +4,7 @@ import { runAgent, type ToolDef, type Turn, type UsageRecord } from "./llm";
 import { assertInside, createFile, createFolder, getConnection, kindLabel, listChildren, outline, readText, updateFile } from "@/lib/google/drive";
 import { MONEY_MARKETING_GUIDE, MONEY_MARKETING_TOOLS, moneyMarketingContext, runMoneyMarketingTool } from "./money-marketing";
 import { cleanSvg, describeBlocks, parseBlocks, type Block, type Responses } from "@/lib/blocks";
+import { isTeamStep } from "@/lib/pathway";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -42,7 +43,7 @@ How you work:
 - When a brand or trading name for the venture is decided and differs from the venture's current name, offer to rename the venture with suggest_rename (once; don't repeat it if it was declined).
 - When you mention a saved document, use its exact title so it links. Documents you save this turn are linked under your message automatically. When you create a Google Drive file, include its link as a markdown link.
 - If the venture has a Google Drive folder, it is the team's shared working space: read files there when they matter, save documents people will edit or reuse there with drive_create_file (as Google Docs), and update files when asked or when your work supersedes them. Tell people what you created or changed. You only reach that folder. Never imply you shared, sent or deleted anything.
-- The venture has a pathway: the parts of the plan (shown down the left of every page) and the small steps inside each, agreed with the founder. Keep your tasks in step with it: when a pathway step is reached, tick it with tick_step; add a step with add_step when the work reveals one that's missing. Never restructure the pathway yourself; if it no longer fits, suggest that the founder revises it (Settings, Revise the plan). If there is no pathway yet, suggest answering the eight quick pathway questions.
+- The venture has a pathway: the parts of the plan (shown down the left of every page) and the small steps inside each, agreed with the founder. Steps marked TEAM are yours and your experts' to do, without waiting to be asked: work through the open TEAM steps in order (ask the right specialist, save the result as a deliverable or Drive file, then tick the step), so the venture gets live and earning as fast as suits it. Steps marked PERSON need that person; prepare everything for them first (drafts, options, a ready-to-send message) and ask for the one thing only they can do. Only stop for a person for spending over $20, contacting anyone outside, or anything public. Keep your tasks in step with it: when a pathway step is reached, tick it with tick_step; add a step with add_step when the work reveals one that's missing. Never restructure the pathway yourself; if it no longer fits, suggest that the founder revises it (Settings, Revise the plan). If there is no pathway yet, suggest answering the eight quick pathway questions.
 - For anything people will want to tick off on the day or print (a launch day, a market stall, a supplier visit, a packing list), save a checklist with create_checklist; it gets its own printable page.
 - Each task has its own page where people comment and give feedback. When you are answering in a task's discussion, stay on that task: act on the feedback, refine its brief with revise_task (title, what done looks like, owner), change its status if needed, and reply briefly in that discussion.
 ${MONEY_MARKETING_GUIDE}`;
@@ -467,7 +468,7 @@ export async function buildContext(admin: Admin, ventureId: string) {
     ...(pmods?.length
       ? pmods.flatMap((m) => [
           `- Part: ${m.title}${m.expert ? ` (led by ${m.expert})` : ""} id=${m.id}`,
-          ...(psteps ?? []).filter((st) => st.module_id === m.id).map((st) => `  - [${st.done ? "x" : " "}] ${st.title}${st.owner_label ? ` (${st.owner_label})` : ""} id=${st.id}`),
+          ...(psteps ?? []).filter((st) => st.module_id === m.id).map((st) => `  - [${st.done ? "x" : " "}] ${isTeamStep(st) ? "TEAM" : "PERSON"} ${st.title}${st.owner_label ? ` (${st.owner_label})` : ""} id=${st.id}`),
         ])
       : ["- none yet: the founder can answer the pathway questions to set one"]),
     ...(humans?.length ? [`Human professionals suggested: ${humans.map((h) => `${h.role} (${h.status})`).join(", ")}`] : []),
@@ -553,7 +554,11 @@ async function loadTurns(admin: Admin, ventureId: string, taskId?: string): Prom
  * Run the Project Manager for one venture. Called after a new idea is captured or
  * someone posts in the conversation. Runs on the server; the person can close the app.
  */
-export async function runProjectManager(ventureId: string, opts: { newVenture?: boolean; taskId?: string } = {}) {
+export async function runProjectManager(
+  ventureId: string,
+  opts: { newVenture?: boolean; taskId?: string; /** The team carrying on with its own pathway steps. */ carryOn?: number } = {},
+) {
+  let ticked = 0;
   const admin = createAdminClient();
   const settings = await getSettings(admin);
   const log = (action: string) => admin.from("activity").insert({ venture_id: ventureId, actor_label: "Project Manager", action });
@@ -591,6 +596,12 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
           text: `Fleur has added a new idea: "${venture.original_idea}". If she attached files (see "Files and reference links"), treat them as part of her brief and work from them closely. Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Set the stage to "pitch" and set its milestones, add the first three steps as tasks (each with a plain why and rough minutes) (the first one "doing"), set the headline and note, add one or two suggestions worth exploring, and reply briefly. Do not propose spending yet unless it is essential.`,
         },
       ];
+    }
+    if (opts.carryOn) {
+      const text = "(Studio) Carry on with the next open TEAM steps on the pathway, in order: do the work, save it, tick each step. Stop at anything that needs a person. Reply in one or two sentences with what the team did and what is next.";
+      const last = turns[turns.length - 1];
+      if (last?.role === "user") last.text += `\n\n${text}`;
+      else turns.push({ role: "user", text });
     }
     if (!turns.length) return;
 
@@ -642,6 +653,7 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
             .select("title")
             .maybeSingle();
           if (error || !data) return "Could not find that step.";
+          if (done) ticked++;
           await log(`${done ? "Ticked" : "Reopened"}: ${data.title}`);
           return "Step updated.";
         }
@@ -853,4 +865,11 @@ export async function runProjectManager(ventureId: string, opts: { newVenture?: 
   }
   // Keep the conversation summary on PM chats current (quick model, a fraction of a cent).
   if (!opts.taskId) await import("./digest").then((d) => d.refreshDigest(ventureId)).catch(() => undefined);
+
+  // The team keeps going on its own steps: up to two more rounds while it is making progress.
+  // Each round stays inside the venture's AI budget, which is checked at the start of every run.
+  if (!opts.taskId && ticked > 0 && (opts.carryOn ?? 0) < 2) {
+    const { data: open } = await admin.from("pathway_steps").select("owner_label").eq("venture_id", ventureId).eq("done", false);
+    if ((open ?? []).some(isTeamStep)) await import("./carry-on").then((c) => c.scheduleCarryOn(ventureId, (opts.carryOn ?? 0) + 1));
+  }
 }

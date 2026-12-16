@@ -38,6 +38,21 @@ export const EXPERTS: Record<string, { name: string; short: string; angle: strin
   challenger: { name: "Challenger", short: "Ch", angle: "Makes the strongest honest case against the plan, and the cheapest test to settle it.", color: "#4F5E62" },
 };
 
+/**
+ * Who does a step. The AI team does everything it can by default; a person only where it truly
+ * needs them: approving spend over the allowance, contacting anyone outside, anything public,
+ * signing or registering in their own name, or something physical.
+ */
+export const TEAM_LABEL = "Your team";
+export function isTeamStep(s: { owner_label: string | null }) {
+  const o = (s.owner_label ?? "").trim().toLowerCase();
+  if (!o) return true;
+  if (o === TEAM_LABEL.toLowerCase() || o.includes("team")) return true;
+  return Object.values(EXPERTS).some((e) => o === e.name.toLowerCase()) || /expert|strategist|project manager|challenger|specialist|\bpm\b/.test(o);
+}
+/** The expert's display name for a part's lead, used when a step is handed to the team. */
+export const expertName = (key: string | null) => (EXPERTS[key ?? "pm"] ?? EXPERTS.pm).name;
+
 export const KIND_LABEL: Record<ModuleKind, string> = {
   numbers: "Numbers",
   creative: "Creative",

@@ -8,7 +8,7 @@ import { ventureAccess } from "@/lib/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runProjectManager } from "@/lib/ai/pm";
 import { runPathwayPlanner } from "@/lib/ai/planner";
-import { QUESTIONS, type Proposal } from "@/lib/pathway";
+import { QUESTIONS, expertName, type Proposal } from "@/lib/pathway";
 import { getItem, isFolder } from "@/lib/google/drive";
 
 /** Planning the pathway is for the founder and anyone who can shape the venture's work. */
@@ -270,6 +270,49 @@ export async function nudgePm(ventureId: string) {
   if (!access.can("conversation", "edit")) return;
   const admin = createAdminClient();
   await admin.from("ventures").update({ pm_busy: true }).eq("id", ventureId);
+  after(() => runProjectManager(ventureId));
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/** Change a step: reword it, or say who does it. Handing it to the team starts the team on it. */
+export async function editStep(ventureId: string, stepId: string, formData: FormData) {
+  const { supabase, profile } = await requirePlanner(ventureId);
+  const title = String(formData.get("title") ?? "").trim().slice(0, 160);
+  const owner = String(formData.get("owner") ?? "").trim().slice(0, 60);
+  const { data: s } = await supabase.from("pathway_steps").select("title,owner_label,module_id,pathway_modules(expert)").eq("id", stepId).eq("venture_id", ventureId).maybeSingle();
+  if (!s) return;
+  const lead = expertName(((s.pathway_modules as unknown as { expert: string | null } | null) ?? { expert: null }).expert);
+  const newOwner = owner === "team" ? lead : owner === "me" ? (profile.full_name?.split(" ")[0] ?? who(profile)) : owner || s.owner_label;
+  const admin = createAdminClient();
+  await admin.from("pathway_steps").update({ title: title || s.title, owner_label: newOwner }).eq("id", stepId).eq("venture_id", ventureId);
+  const changes = [title && title !== s.title ? `renamed it to "${title}"` : "", newOwner !== s.owner_label ? `${owner === "team" ? "handed it to the team" : `gave it to ${newOwner}`}` : ""].filter(Boolean);
+  if (!changes.length) return;
+  await admin.from("activity").insert({ venture_id: ventureId, actor_label: who(profile), action: `Changed the step "${s.title}": ${changes.join(", ")}` });
+  if (owner === "team") {
+    await admin.from("messages").insert({
+      venture_id: ventureId,
+      author_type: "user",
+      author_id: profile.id,
+      body: `Please have the team do the pathway step "${title || s.title}" now.`,
+    });
+    after(() => runProjectManager(ventureId));
+  }
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/** Give the team every open step it can do, then start it on them. */
+export async function handStepsToTeam(ventureId: string) {
+  const { profile } = await requirePlanner(ventureId);
+  const { rebalanceSteps } = await import("@/lib/ai/rebalance");
+  const moved = await rebalanceSteps(ventureId);
+  const admin = createAdminClient();
+  await admin.from("activity").insert({ venture_id: ventureId, actor_label: who(profile), action: `Handed ${moved} pathway step${moved === 1 ? "" : "s"} to the team` });
+  await admin.from("messages").insert({
+    venture_id: ventureId,
+    author_type: "user",
+    author_id: profile.id,
+    body: `I've handed every pathway step the team can do to the team (${moved} moved). Please start on them now, in order, and only come to me for what truly needs a person.`,
+  });
   after(() => runProjectManager(ventureId));
   revalidatePath(`/ventures/${ventureId}`, "layout");
 }
