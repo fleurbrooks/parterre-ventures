@@ -480,7 +480,7 @@ button.milestone:hover { border-color: var(--line-strong); }
 .person .sub { display: block; font-size: 13.5px; color: var(--muted); }
 .checklist { list-style: none; margin: 0; padding: 0; }
 .checklist li { border-bottom: 1px solid var(--line); }
-.checklist button, .checklist .static { all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px 4px; cursor: pointer; font-size: 16px; }
+.checklist button:not(.btn), .checklist .static { all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px 4px; cursor: pointer; font-size: 16px; }
 .checklist .static { cursor: default; }
 .checklist .pw-box { width: 20px; height: 20px; margin-top: 2px; }
 .checklist li.on span:last-child { color: var(--muted); text-decoration: line-through; }
@@ -489,7 +489,7 @@ button.milestone:hover { border-color: var(--line-strong); }
 @media print {
   .venture-grid { display: block; }
   .pathway, .moods { display: none !important; }
-  .checklist button, .checklist .static { padding: 8px 0; }
+  .checklist button:not(.btn), .checklist .static { padding: 8px 0; }
   .checklist .pw-box { border: 1.5px solid #333; background: #fff !important; color: #333; }
 }
 /* The PM's offer to rename a venture */
@@ -523,3 +523,10 @@ button.milestone:hover { border-color: var(--line-strong); }
 .expert-card:hover { border-color: var(--accent); }
 .expert-dot { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; text-decoration: none; }
 .expert-dot:hover { color: #fff; filter: brightness(1.1); }
+
+/* Changing a pathway step: step in, reword, or hand to the team */
+.step-change { margin: -2px 0 8px 40px; }
+.step-change > summary { cursor: pointer; font-size: 13px; color: var(--accent); list-style: none; }
+.step-change > summary::-webkit-details-marker { display: none; }
+.step-change[open] > summary { margin-bottom: 8px; }
+.step-change input { width: 100%; }

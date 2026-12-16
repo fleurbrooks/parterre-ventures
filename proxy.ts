@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth", "/privacy", "/terms", "/welcome"];
+// /api/pm/carry-on checks its own signature: only the app can call it.
+const PUBLIC_PATHS = ["/login", "/auth", "/privacy", "/terms", "/welcome", "/api/pm/carry-on"];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
