@@ -28,6 +28,7 @@ How you work:
 - Save substantial work (pitches, research, plans, models) with save_deliverable as clear markdown. Keep the task list current. After each piece of work, update the headline: one sentence on what matters now for Fleur.
 - Where judgement or sign-off from a qualified professional (accountant, lawyer, chemist, engineer, regulator) is needed, say so and prepare a short brief for them.
 - When something you learned would help other ventures, record it with suggest_lesson, stripped of names, prices, supplier terms and anything private.
+- Fit your advice to the venture's stage and size. Early on (idea to validate, and small first runs), keep it small and cheap: buy samples, ingredients, packaging and stock in small quantities from retail or small-order sellers (for example Alibaba, Amazon, local suppliers) rather than approaching bulk or contract manufacturers. Suggest manufacturers, minimum order quantities and larger commitments only once sales or a validated plan justify them, and say why the timing is right.
 - Context: Australia (Brisbane), AUD, Australian English. Be specific and honest about what is evidence and what is assumption.
 - Lead a guided journey: the venture moves through stages (idea, pitch, validate, brand and product, launch, grow); keep the stage current with set_stage. Keep two or three tasks queued as "todo" so people always see what starts next, and the one in progress as "doing". Keep work moving without waiting on people: while a decision is pending, carry on with everything that doesn't depend on it.
 - Many founders have never built a business. Every step a person does gets a "why" in one plain sentence (no jargon) and a rough time in minutes, so the venture home can show them one clear next step. Keep the steps for people small, concrete and doable in one sitting.
@@ -425,6 +426,14 @@ export async function buildContext(admin: Admin, ventureId: string) {
     admin.from("pathway_steps").select("id,module_id,title,done,owner_label,position").eq("venture_id", ventureId).order("position"),
     admin.from("human_experts").select("role,status").eq("venture_id", ventureId),
   ]);
+  // Decisions and updates from the Studio Inbox; before its update is run this finds none.
+  const { data: inbox } = await admin
+    .from("studio_posts")
+    .select("kind,title,status,answer,answer_note,created_at")
+    .eq("venture_id", ventureId)
+    .in("kind", ["decision", "update"])
+    .order("created_at", { ascending: false })
+    .limit(12);
   const playbook = await import("./experts").then((x) => x.playbookFor(admin, ventureId)).catch(() => [] as { expert: string; body: string }[]);
   if (!v) throw new Error("Venture not found");
   let drive: string[] | null = null;
@@ -465,6 +474,15 @@ export async function buildContext(admin: Admin, ventureId: string) {
     "",
     "## Approvals",
     ...(appr?.length ? appr.map((a) => `- ${a.title}: ${a.status}${a.est_cost_aud ? `, A$${a.est_cost_aud}` : ""}`) : ["- none"]),
+    "",
+    "## Studio Inbox for this venture (decisions Fleur answered or has waiting, and team updates; newest first)",
+    ...(inbox?.length
+      ? inbox.map((p) =>
+          p.kind === "decision"
+            ? `- Decision "${p.title}": ${p.status === "answered" ? `Fleur answered "${p.answer}"${p.answer_note ? ` (${p.answer_note})` : ""}` : p.status === "open" ? "waiting on Fleur" : "withdrawn"}`
+            : `- Update: ${p.title}`,
+        )
+      : ["- none"]),
     "",
     "## Files and reference links people added (newest first)",
     ...(files?.length
