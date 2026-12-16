@@ -5,24 +5,29 @@ import { BrandLockup } from "@/components/BrandLockup";
 import { SiteSwitcher } from "@/components/SiteSwitcher";
 import { signOut } from "@/app/actions";
 import { DraftKeeper } from "@/components/DraftKeeper";
+import { hiddenVentureIds } from "@/lib/hidden";
 
 export default async function StudioLayout({ children }: { children: React.ReactNode }) {
   const { supabase, profile } = await requireProfile();
   // Row-level security returns only the ventures this person belongs to.
-  const [{ data: ventures }, { data: pending }, { data: decisions }] = await Promise.all([
+  const [{ data: ventures }, { data: pending }, { data: decisions }, hidden] = await Promise.all([
     supabase.from("ventures").select("id,name,brand_color,pm_busy,status").neq("status", "archived").order("created_at"),
     supabase.from("approvals").select("venture_id").eq("status", "pending"),
     profile.is_owner
       ? supabase.from("studio_posts").select("venture_id").eq("kind", "decision").eq("status", "open")
       : Promise.resolve({ data: [] as { venture_id: string | null }[] }),
+    hiddenVentureIds(profile.is_owner),
   ]);
-  const waiting = new Set([...(pending ?? []), ...(decisions ?? [])].map((p) => p.venture_id));
-  const inboxCount = (pending?.length ?? 0) + (decisions?.length ?? 0);
+  // Ventures the owner has hidden stay off the menu and out of the Inbox count.
+  const shownItems = [...(pending ?? []), ...(decisions ?? [])].filter((p) => !p.venture_id || !hidden.has(p.venture_id));
+  const waiting = new Set(shownItems.map((p) => p.venture_id));
+  const inboxCount = shownItems.length;
   const sites = (ventures ?? []).map((v) => ({
     id: v.id,
     name: v.name,
     accent: accentFor(v),
     hint: waiting.has(v.id) && profile.is_owner ? "Ready for you" : v.status === "paused" ? "Resting" : "Working",
+    hidden: hidden.has(v.id),
   }));
   const studioLabel = profile.is_owner ? "The Studio" : sites.length > 1 ? "All your projects" : null;
 
@@ -49,6 +54,7 @@ export default async function StudioLayout({ children }: { children: React.React
               {profile.is_owner ? <Link href="/inbox">Inbox</Link> : <Link href="/approvals">Approvals</Link>}
               {profile.is_owner && <Link href="/experts">Your experts</Link>}
               {profile.is_owner && <Link href="/library">Studio library</Link>}
+              {profile.is_owner && <Link href="/showing">Choose what shows{hidden.size ? ` (${hidden.size} hidden)` : ""}</Link>}
               <Link href="/settings">Settings</Link>
               <hr />
               <form action={signOut}>

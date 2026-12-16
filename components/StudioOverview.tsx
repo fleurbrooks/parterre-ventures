@@ -24,7 +24,8 @@ export async function StudioOverview({ supabase, ventures }: { supabase: Supabas
     const payback = m && m.template !== "spend" ? project(cleanDrivers(m.drivers, m.template), "expected", t.upfront, t.monthly, t.incomeAll, horizonFor(m.template)).payback : undefined;
     return { v, t, payback, template: m?.template ?? "product", started: mine.length > 0 || !!m, next: nextPost.get(v.id) };
   });
-  const all = totals(items);
+  const ids = new Set(ventures.map((v) => v.id));
+  const all = totals(items.filter((i) => ids.has(i.venture_id)));
 
   return (
     <section className="stack" style={{ gap: 14 }} aria-labelledby="mm">

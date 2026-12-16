@@ -7,6 +7,7 @@ import { stillNeedsAnswer, parseBlocks, type Responses } from "@/lib/blocks";
 import { ApprovalCard, type Approval } from "@/components/ApprovalCard";
 import { DecisionCard } from "@/components/DecisionCard";
 import type { Post } from "@/lib/inbox";
+import { hiddenVentureIds } from "@/lib/hidden";
 
 export const metadata = { title: "Inbox" };
 export const maxDuration = 300;
@@ -15,11 +16,12 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 3600 * 1000).toISO
 
 /** Everything from the ventures in one place: decisions for Fleur, the morning update, and progress. */
 export default async function Inbox({ searchParams }: { searchParams: Promise<{ v?: string }> }) {
-  const { supabase } = await requireOwner();
+  const { supabase, profile } = await requireOwner();
   const { v: only } = await searchParams;
   const post = "*,ventures(name,brand_color)";
 
-  const [{ data: ventures }, decRes, apprRes, mornRes, updRes, delsRes, answeredRes, decidedApprRes, pmRes, userRes] = await Promise.all([
+  const [hidden, { data: ventures }, decRes, apprRes, mornRes, updRes, delsRes, answeredRes, decidedApprRes, pmRes, userRes] = await Promise.all([
+    hiddenVentureIds(profile.is_owner),
     supabase.from("ventures").select("id,name,brand_color,status").neq("status", "archived").order("created_at"),
     supabase.from("studio_posts").select(post).eq("kind", "decision").eq("status", "open").order("created_at"),
     supabase.from("approvals").select("*,ventures(name),proposer:proposed_by(full_name,email)").eq("status", "pending").order("created_at"),
@@ -33,7 +35,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
       return only ? q.eq("venture_id", only) : q;
     })(),
     supabase.from("studio_posts").select(post).eq("kind", "decision").eq("status", "answered").order("answered_at", { ascending: false }).limit(20),
-    supabase.from("approvals").select("id,title,status,est_cost_aud,decided_at,decision_note,ventures(name)").neq("status", "pending").order("decided_at", { ascending: false }).limit(20),
+    supabase.from("approvals").select("id,venture_id,title,status,est_cost_aud,decided_at,decision_note,ventures(name)").neq("status", "pending").order("decided_at", { ascending: false }).limit(20),
     supabase
       .from("messages")
       .select("id,venture_id,parent_id,blocks,responses,created_at")
@@ -45,14 +47,17 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
     supabase.from("messages").select("venture_id,parent_id,author_type,created_at").eq("author_type", "user").gte("created_at", daysAgo(21)).order("created_at", { ascending: false }).limit(400),
   ]);
 
-  const list = ventures ?? [];
+  // Ventures the owner has hidden (for example while showing someone the screen) stay out of the Inbox.
+  const list = (ventures ?? []).filter((x) => !hidden.has(x.id));
   const byId = new Map(list.map((x) => [x.id, x]));
+  const shown = (vid: string | null | undefined) => !vid || !hidden.has(vid);
   // Before the Inbox database update is run, the studio_posts queries fail: show what we can.
   const ready = !decRes.error;
-  const decisions = (decRes.data ?? []) as Post[];
-  const approvals = (apprRes.data ?? []) as Approval[];
-  const mornings = (mornRes.data ?? []) as Post[];
-  const answered = (answeredRes.data ?? []) as Post[];
+  const decisions = ((decRes.data ?? []) as Post[]).filter((p) => shown(p.venture_id));
+  const approvals = ((apprRes.data ?? []) as Approval[]).filter((a) => shown((a as unknown as { venture_id?: string }).venture_id));
+  // The morning update covers every venture in one piece of writing, so it waits while any are hidden.
+  const mornings = hidden.size ? [] : ((mornRes.data ?? []) as Post[]);
+  const answered = ((answeredRes.data ?? []) as Post[]).filter((p) => shown(p.venture_id));
 
   // Questions from each venture's PM that nobody has answered yet.
   const userMsgs = (userRes.data ?? []) as { venture_id: string; parent_id: string | null; author_type: string; created_at: string }[];
@@ -77,7 +82,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const earlier = mornings.filter((m) => m !== today);
   const decided = [
     ...answered.map((p) => ({ key: p.id, at: p.answered_at ?? p.created_at, line: <><strong>{p.answer}</strong>: {p.title}{p.ventures ? ` · ${p.ventures.name}` : ""}{p.answer_note ? ` · "${p.answer_note}"` : ""}</>, post: p })),
-    ...(decidedApprRes.data ?? []).map((a) => ({
+    ...(decidedApprRes.data ?? []).filter((a) => shown(a.venture_id)).map((a) => ({
       key: a.id,
       at: a.decided_at ?? "",
       line: (
