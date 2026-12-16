@@ -3,6 +3,10 @@ import { MODELS, TIER_LABELS, providerAvailable, type Tier } from "@/lib/ai/mode
 import { cookies } from "next/headers";
 import { disconnectGoogle, inviteCollaborator, removeMember, resendInvite, setPassword, updateMember, updateName, updateStudioSettings } from "@/app/actions";
 import { CopyLink } from "@/components/CopyLink";
+import { CopyText } from "@/components/CopyText";
+import { createInboxKey, revokeInboxKey } from "@/app/inbox-actions";
+import { renderMarkdown } from "@/lib/markdown";
+import { when } from "@/lib/format";
 import { SubmitButton } from "@/components/SubmitButton";
 import { driveConfigured, getConnection } from "@/lib/google/drive";
 
@@ -51,9 +55,15 @@ const PW_MESSAGE: Record<string, string> = {
   error: "That password couldn't be saved. Try a longer one.",
 };
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ pw?: string; welcome?: string; drive?: string }> }) {
+const INBOX_MESSAGE: Record<string, string> = {
+  new: "Here is the new key. Copy it now: it is only shown for the next few minutes. Any earlier key stops working.",
+  off: "The key is switched off. Nothing outside the app can post to your Inbox until you make a new one.",
+  db: "The key couldn't be saved. The database update for the Inbox may still need to be run.",
+};
+
+export default async function Settings({ searchParams }: { searchParams: Promise<{ pw?: string; welcome?: string; drive?: string; inbox?: string }> }) {
   const { supabase, profile } = await requireProfile();
-  const { pw, welcome, drive } = await searchParams;
+  const { pw, welcome, drive, inbox } = await searchParams;
   const jar = await cookies();
   let invite: { email: string; link: string | null; emailed?: boolean } | null = null;
   try {
@@ -99,11 +109,14 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     );
   }
 
-  const [{ data: s }, { data: ventures }, { data: members }] = await Promise.all([
+  const [{ data: s }, { data: ventures }, { data: members }, buildRes] = await Promise.all([
     supabase.from("studio_settings").select("*").eq("id", 1).single(),
     supabase.from("ventures").select("id,name,monthly_ai_cap_usd").neq("status", "archived").order("created_at"),
     supabase.from("venture_members").select("venture_id,user_id,permissions,profiles(full_name,email),ventures(name)"),
+    supabase.from("studio_posts").select("id,title,body,created_at").eq("kind", "build").order("created_at", { ascending: false }).limit(25),
   ]);
+  const builds = buildRes.error ? [] : (buildRes.data ?? []);
+  const newInboxKey = inbox === "new" ? (jar.get("inbox_key")?.value ?? null) : null;
 
   const google = await getConnection();
   const linkedCount = (ventures ?? []).length ? (await supabase.from("ventures").select("id", { count: "exact", head: true }).not("drive_folder_id", "is", null)).count ?? 0 : 0;
@@ -262,6 +275,56 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <SubmitButton pending="Sending invitation…">Invite</SubmitButton>
           </div>
         </form>
+      </section>
+
+      <section className="card stack" id="build">
+        <h2>Build log</h2>
+        <p className="muted small">Changes to the app itself: what was built, and anything waiting on you to switch on. Only you see this.</p>
+        {builds.length === 0 ? (
+          <p className="small muted">No build notes yet.</p>
+        ) : (
+          <div className="list">
+            {builds.map((b) => (
+              <details key={b.id}>
+                <summary className="spread" style={{ cursor: "pointer", gap: 12 }}>
+                  <span>{b.title}</span>
+                  <span className="small muted">{when(b.created_at)}</span>
+                </summary>
+                {b.body && <div className="prose small" style={{ marginTop: 8 }} dangerouslySetInnerHTML={{ __html: renderMarkdown(b.body) }} />}
+              </details>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="card stack" id="inbox">
+        <h2>Inbox key</h2>
+        <p className="muted small">
+          Work that happens outside the app (such as the morning update and the venture work sessions in Claude) uses this private key to post updates and
+          decisions to your Inbox and to collect your answers. Keep it out of chats and emails; store it only in the place it is needed.
+        </p>
+        {inbox && INBOX_MESSAGE[inbox] && (
+          <p role="status" className="small">
+            {INBOX_MESSAGE[inbox]}
+          </p>
+        )}
+        {newInboxKey && (
+          <div className="stack" style={{ gap: 8 }}>
+            <code style={{ wordBreak: "break-all" }}>{newInboxKey}</code>
+            <CopyText text={newInboxKey} label="Copy key" />
+          </div>
+        )}
+        <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span className="small">{s?.inbox_key_hint ? <>A key ending in <strong>{s.inbox_key_hint}</strong> is active.</> : "No key yet."}</span>
+          <form action={createInboxKey}>
+            <SubmitButton className="btn ghost">{s?.inbox_key_hint ? "Make a new key" : "Make a key"}</SubmitButton>
+          </form>
+          {s?.inbox_key_hint && (
+            <form action={revokeInboxKey}>
+              <SubmitButton className="btn quiet">Switch off</SubmitButton>
+            </form>
+          )}
+        </div>
       </section>
 
       {nameForm}

@@ -523,3 +523,11 @@ button.milestone:hover { border-color: var(--line-strong); }
 .expert-card:hover { border-color: var(--accent); }
 .expert-dot { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; text-decoration: none; }
 .expert-dot:hover { color: #fff; filter: brightness(1.1); }
+
+/* Studio Inbox */
+.inbox-link { text-decoration: none; gap: 8px; }
+.count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--alert); color: #fff; font-size: 12px; font-weight: 600; }
+.decision .recommend { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.decision details > summary { cursor: pointer; color: var(--accent); }
+.decision textarea { width: 100%; }
+.decision.done h3 { font-size: 20px; }
