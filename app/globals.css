@@ -635,3 +635,10 @@ fieldset legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 
 .space-card:hover { border-color: var(--line-strong); color: inherit; }
 .space-card .big { font-family: var(--serif); font-size: 28px; line-height: 1.1; }
 table.ledger .acts select { width: auto; }
+/* Studio Inbox */
+.inbox-link { text-decoration: none; gap: 8px; }
+.count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--alert); color: #fff; font-size: 12px; font-weight: 600; }
+.decision .recommend { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.decision details > summary { cursor: pointer; color: var(--accent); }
+.decision textarea { width: 100%; }
+.decision.done h3 { font-size: 20px; }
