@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runAgent, type ToolDef, type Turn, type UsageRecord } from "./llm";
 import { assertInside, createFile, createFolder, getConnection, kindLabel, listChildren, outline, readText, updateFile } from "@/lib/google/drive";
+import { MONEY_MARKETING_GUIDE, MONEY_MARKETING_TOOLS, moneyMarketingContext, runMoneyMarketingTool } from "./money-marketing";
 import { cleanSvg, describeBlocks, parseBlocks, type Block, type Responses } from "@/lib/blocks";
 import { isTeamStep } from "@/lib/pathway";
 
@@ -29,6 +30,7 @@ How you work:
 - Save substantial work (pitches, research, plans, models) with save_deliverable as clear markdown. Keep the task list current. After each piece of work, update the headline: one sentence on what matters now for Fleur.
 - Where judgement or sign-off from a qualified professional (accountant, lawyer, chemist, engineer, regulator) is needed, say so and prepare a short brief for them.
 - When something you learned would help other ventures, record it with suggest_lesson, stripped of names, prices, supplier terms and anything private.
+- Fit your advice to the venture's stage and size. Early on (idea to validate, and small first runs), keep it small and cheap: buy samples, ingredients, packaging and stock in small quantities from retail or small-order sellers (for example Alibaba, Amazon, local suppliers) rather than approaching bulk or contract manufacturers. Suggest manufacturers, minimum order quantities and larger commitments only once sales or a validated plan justify them, and say why the timing is right.
 - Context: Australia (Brisbane), AUD, Australian English. Be specific and honest about what is evidence and what is assumption.
 - Lead a guided journey: the venture moves through stages (idea, pitch, validate, brand and product, launch, grow); keep the stage current with set_stage. Keep two or three tasks queued as "todo" so people always see what starts next, and the one in progress as "doing". Keep work moving without waiting on people: while a decision is pending, carry on with everything that doesn't depend on it.
 - Many founders have never built a business. Every step a person does gets a "why" in one plain sentence (no jargon) and a rough time in minutes, so the venture home can show them one clear next step. Keep the steps for people small, concrete and doable in one sitting.
@@ -43,7 +45,8 @@ How you work:
 - If the venture has a Google Drive folder, it is the team's shared working space: read files there when they matter, save documents people will edit or reuse there with drive_create_file (as Google Docs), and update files when asked or when your work supersedes them. Tell people what you created or changed. You only reach that folder. Never imply you shared, sent or deleted anything.
 - The venture has a pathway: the parts of the plan (shown down the left of every page) and the small steps inside each, agreed with the founder. Steps marked TEAM are yours and your experts' to do, without waiting to be asked: work through the open TEAM steps in order (ask the right specialist, save the result as a deliverable or Drive file, then tick the step), so the venture gets live and earning as fast as suits it. Steps marked PERSON need that person; prepare everything for them first (drafts, options, a ready-to-send message) and ask for the one thing only they can do. Only stop for a person for spending over $20, contacting anyone outside, or anything public. Keep your tasks in step with it: when a pathway step is reached, tick it with tick_step; add a step with add_step when the work reveals one that's missing. Never restructure the pathway yourself; if it no longer fits, suggest that the founder revises it (Settings, Revise the plan). If there is no pathway yet, suggest answering the eight quick pathway questions.
 - For anything people will want to tick off on the day or print (a launch day, a market stall, a supplier visit, a packing list), save a checklist with create_checklist; it gets its own printable page.
-- Each task has its own page where people comment and give feedback. When you are answering in a task's discussion, stay on that task: act on the feedback, refine its brief with revise_task (title, what done looks like, owner), change its status if needed, and reply briefly in that discussion.`;
+- Each task has its own page where people comment and give feedback. When you are answering in a task's discussion, stay on that task: act on the feedback, refine its brief with revise_task (title, what done looks like, owner), change its status if needed, and reply briefly in that discussion.
+${MONEY_MARKETING_GUIDE}`;
 
 const TOOLS: ToolDef[] = [
   {
@@ -426,6 +429,15 @@ export async function buildContext(admin: Admin, ventureId: string) {
     admin.from("pathway_steps").select("id,module_id,title,done,owner_label,position").eq("venture_id", ventureId).order("position"),
     admin.from("human_experts").select("role,status").eq("venture_id", ventureId),
   ]);
+  const mm = await moneyMarketingContext(admin, ventureId).catch(() => [] as string[]);
+  // Decisions and updates from the Studio Inbox; before its update is run this finds none.
+  const { data: inbox } = await admin
+    .from("studio_posts")
+    .select("kind,title,status,answer,answer_note,created_at")
+    .eq("venture_id", ventureId)
+    .in("kind", ["decision", "update"])
+    .order("created_at", { ascending: false })
+    .limit(12);
   const playbook = await import("./experts").then((x) => x.playbookFor(admin, ventureId)).catch(() => [] as { expert: string; body: string }[]);
   if (!v) throw new Error("Venture not found");
   let drive: string[] | null = null;
@@ -467,6 +479,15 @@ export async function buildContext(admin: Admin, ventureId: string) {
     "## Approvals",
     ...(appr?.length ? appr.map((a) => `- ${a.title}: ${a.status}${a.est_cost_aud ? `, A$${a.est_cost_aud}` : ""}`) : ["- none"]),
     "",
+    "## Studio Inbox for this venture (decisions Fleur answered or has waiting, and team updates; newest first)",
+    ...(inbox?.length
+      ? inbox.map((p) =>
+          p.kind === "decision"
+            ? `- Decision "${p.title}": ${p.status === "answered" ? `Fleur answered "${p.answer}"${p.answer_note ? ` (${p.answer_note})` : ""}` : p.status === "open" ? "waiting on Fleur" : "withdrawn"}`
+            : `- Update: ${p.title}`,
+        )
+      : ["- none"]),
+    "",
     "## Files and reference links people added (newest first)",
     ...(files?.length
       ? files.map((f) =>
@@ -477,6 +498,7 @@ export async function buildContext(admin: Admin, ventureId: string) {
       : ["- none"]),
     "",
     ...(drive ? ["## Google Drive folder", ...drive, ""] : []),
+    ...mm,
     "## Worth exploring (open suggestions)",
     ...(sugg?.length ? sugg.map((g) => `- [${g.status}] ${g.title}`) : ["- none"]),
     "",
@@ -790,6 +812,12 @@ export async function runProjectManager(
             return `Drive: ${(e as Error).message}`;
           }
         }
+        case "update_money":
+        case "update_marketing": {
+          const r = await runMoneyMarketingTool(admin, ventureId, name, input);
+          if (/^(Money|Marketing):/.test(r)) await log(r.replace(/\.$/, ""));
+          return r;
+        }
         case "suggest_lesson":
           await admin.from("library_items").insert({ title: s("title"), body: s("body"), source_note: s("source_note"), approved: false });
           return "Lesson suggested for the Studio library.";
@@ -803,7 +831,7 @@ export async function runProjectManager(
       system: PM_SYSTEM,
       context,
       turns,
-      tools: driveRoot ? [...TOOLS, ...DRIVE_TOOLS] : TOOLS,
+      tools: [...TOOLS, ...MONEY_MARKETING_TOOLS, ...(driveRoot ? DRIVE_TOOLS : [])],
       execute,
       effort: "medium",
       maxSteps: 10,

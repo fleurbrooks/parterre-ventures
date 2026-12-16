@@ -9,11 +9,15 @@ import { DraftKeeper } from "@/components/DraftKeeper";
 export default async function StudioLayout({ children }: { children: React.ReactNode }) {
   const { supabase, profile } = await requireProfile();
   // Row-level security returns only the ventures this person belongs to.
-  const [{ data: ventures }, { data: pending }] = await Promise.all([
+  const [{ data: ventures }, { data: pending }, { data: decisions }] = await Promise.all([
     supabase.from("ventures").select("id,name,brand_color,pm_busy,status").neq("status", "archived").order("created_at"),
     supabase.from("approvals").select("venture_id").eq("status", "pending"),
+    profile.is_owner
+      ? supabase.from("studio_posts").select("venture_id").eq("kind", "decision").eq("status", "open")
+      : Promise.resolve({ data: [] as { venture_id: string | null }[] }),
   ]);
-  const waiting = new Set((pending ?? []).map((p) => p.venture_id));
+  const waiting = new Set([...(pending ?? []), ...(decisions ?? [])].map((p) => p.venture_id));
+  const inboxCount = (pending?.length ?? 0) + (decisions?.length ?? 0);
   const sites = (ventures ?? []).map((v) => ({
     id: v.id,
     name: v.name,
@@ -30,13 +34,19 @@ export default async function StudioLayout({ children }: { children: React.React
             <BrandLockup size={28} />
           </Link>
           <SiteSwitcher sites={sites} studioLabel={studioLabel} />
-          <details className="menu" style={{ marginLeft: "auto" }}>
+          {profile.is_owner && (
+            <Link href="/inbox" className="pill-btn inbox-link" style={{ marginLeft: "auto" }} aria-label={inboxCount ? `Inbox, ${inboxCount} waiting` : "Inbox"}>
+              Inbox
+              {inboxCount > 0 && <span className="count-badge">{inboxCount}</span>}
+            </Link>
+          )}
+          <details className="menu" style={profile.is_owner ? undefined : { marginLeft: "auto" }}>
             <summary className="avatar" aria-label="Your account">
               {firstName(profile).slice(0, 1).toUpperCase()}
             </summary>
             <div className="sheet right">
               <p className="small muted" style={{ padding: "8px 12px 4px" }}>{profile.full_name ?? profile.email}</p>
-              <Link href="/approvals">Approvals</Link>
+              {profile.is_owner ? <Link href="/inbox">Inbox</Link> : <Link href="/approvals">Approvals</Link>}
               {profile.is_owner && <Link href="/experts">Your experts</Link>}
               {profile.is_owner && <Link href="/library">Studio library</Link>}
               <Link href="/settings">Settings</Link>

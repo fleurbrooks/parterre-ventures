@@ -7,6 +7,7 @@ import { accentFor, firstName, greeting } from "@/lib/journey";
 import { dismissSuggestion, exploreSuggestion } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { StageBar } from "@/components/StageBar";
+import { StudioOverview } from "@/components/StudioOverview";
 
 export const metadata = { title: "The Studio" };
 
@@ -24,7 +25,7 @@ export default async function StudioHome() {
   // A collaborator on a single venture goes straight to its site.
   if (!profile.is_owner && list.length === 1) redirect(`/ventures/${list[0].id}`);
 
-  const [{ data: pending }, { data: doing }, { data: done }, { data: dels }, { data: sugg }, { data: usage }, { data: settings }] = await Promise.all([
+  const [{ data: pending }, { data: doing }, { data: done }, { data: dels }, { data: sugg }, { data: usage }, { data: settings }, { data: decisions }] = await Promise.all([
     supabase.from("approvals").select("id,venture_id,title,est_cost_aud").eq("status", "pending").order("created_at"),
     supabase.from("tasks").select("venture_id,title").eq("status", "doing").order("updated_at", { ascending: false }),
     supabase.from("tasks").select("id,venture_id,title,updated_at").eq("status", "done").gte("updated_at", weekAgo()).order("updated_at", { ascending: false }).limit(8),
@@ -32,6 +33,9 @@ export default async function StudioHome() {
     supabase.from("suggestions").select("id,venture_id,title,detail,source").eq("status", "open").order("created_at", { ascending: false }).limit(3),
     profile.is_owner ? supabase.from("ai_usage").select("cost_usd").gte("created_at", monthStart()) : Promise.resolve({ data: null }),
     profile.is_owner ? supabase.from("studio_settings").select("monthly_ai_cap_usd").eq("id", 1).maybeSingle() : Promise.resolve({ data: null }),
+    profile.is_owner
+      ? supabase.from("studio_posts").select("id,venture_id,title,cost_aud").eq("kind", "decision").eq("status", "open").order("created_at")
+      : Promise.resolve({ data: [] as { id: string; venture_id: string | null; title: string; cost_aud: number | null }[] }),
   ]);
 
   const byId = new Map(list.map((v) => [v.id, v]));
@@ -43,7 +47,10 @@ export default async function StudioHome() {
     : await supabase.from("venture_members").select("venture_id,permissions").eq("user_id", profile.id);
   const decides = (vid: string) =>
     profile.is_owner || !!mine?.some((m) => m.venture_id === vid && (m.permissions as Record<string, string>)?.approvals === "edit");
-  const forYou = (pending ?? []).filter((a) => decides(a.venture_id));
+  const forYou = [
+    ...(decisions ?? []).map((d) => ({ id: d.id, venture_id: d.venture_id, title: d.title, est_cost_aud: d.cost_aud, href: `/inbox#d-${d.id}` })),
+    ...(pending ?? []).filter((a) => decides(a.venture_id)).map((a) => ({ ...a, href: `/ventures/${a.venture_id}` })),
+  ];
   const finished = [
     ...(dels ?? []).map((d) => ({ key: `d${d.id}`, vid: d.venture_id, title: d.title, at: d.created_at, href: `/ventures/${d.venture_id}/deliverables/${d.id}` })),
     ...(done ?? []).map((t) => ({ key: `t${t.id}`, vid: t.venture_id, title: t.title, at: t.updated_at, href: `/ventures/${t.venture_id}/work/${t.id}` })),
@@ -80,13 +87,13 @@ export default async function StudioHome() {
           <h2 id="foryou" className="section-title">For you</h2>
           <div className="rows">
             {forYou.map((a) => {
-              const v = byId.get(a.venture_id);
+              const v = a.venture_id ? byId.get(a.venture_id) : undefined;
               return (
-                <Link key={a.id} href={`/ventures/${a.venture_id}`}>
+                <Link key={a.id} href={a.href}>
                   <span className="swatch" style={{ background: v ? accentFor(v) : undefined }} />
                   <span>
                     {a.title}
-                    <span className="sub">{v?.name}</span>
+                    <span className="sub">{v?.name ?? "The Studio"}</span>
                   </span>
                   <span className="meta">{a.est_cost_aud ? aud(Number(a.est_cost_aud)) : "No cost"}</span>
                 </Link>
@@ -131,6 +138,8 @@ export default async function StudioHome() {
           </div>
         )}
       </section>
+
+      {profile.is_owner && <StudioOverview supabase={supabase} ventures={list.map((v) => ({ id: v.id, name: v.name }))} />}
 
       <div className="two">
         {finished.length > 0 ? (

@@ -37,6 +37,24 @@ export function PmPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  // Buttons elsewhere on the page (AskPmButton) open the panel with a question ready to send.
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail ?? "";
+      setOpen(true);
+      setState("idle");
+      requestAnimationFrame(() => {
+        if (box.current) {
+          box.current.value = text;
+          box.current.focus();
+          box.current.setSelectionRange(text.length, text.length);
+        }
+      });
+    };
+    window.addEventListener("pm:ask", onAsk);
+    return () => window.removeEventListener("pm:ask", onAsk);
+  }, []);
+
   // The full conversation has its own page; no corner button there.
   if (path.startsWith(`${base}/conversation`)) return null;
 
@@ -55,7 +73,11 @@ export function PmPanel({
               ? "the pathway plan"
               : rest.startsWith("/deliverables")
                 ? "a saved document"
-                : rest.startsWith("/settings")
+                : rest.startsWith("/money")
+                  ? "Money"
+                  : rest.startsWith("/marketing")
+                    ? "Marketing"
+                    : rest.startsWith("/settings")
                   ? "Settings"
                   : "Home";
 

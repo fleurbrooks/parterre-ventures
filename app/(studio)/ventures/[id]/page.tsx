@@ -4,13 +4,17 @@ import { requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
 import { DEFAULT_MILESTONES, STAGES, firstName, stageIndex } from "@/lib/journey";
 import { renderMarkdown } from "@/lib/markdown";
+import { when } from "@/lib/format";
 import { dismissSuggestion, exploreSuggestion, postMessage, toggleMilestone } from "@/app/actions";
 import { ApprovalCard, type Approval } from "@/components/ApprovalCard";
+import { DecisionCard } from "@/components/DecisionCard";
+import type { Post } from "@/lib/inbox";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { DraftText } from "@/components/Draft";
 import { MessageBlocks, type Msg } from "@/components/Message";
 import { SubmitButton } from "@/components/SubmitButton";
 import { stillNeedsAnswer } from "@/lib/blocks";
+import { SpaceCards } from "@/components/SpaceCards";
 import { MOODS, currentModule, loadPathway, nextStep } from "@/lib/pathway";
 
 export const maxDuration = 300;
@@ -99,7 +103,7 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
     return res.error ? await q(cols) : res;
   };
 
-  const [tasksRes, apprRes, suggRes, delsRes, pmRes, milesRes, userRes] = await Promise.all([
+  const [tasksRes, apprRes, suggRes, delsRes, pmRes, milesRes, userRes, postsRes] = await Promise.all([
     seeTasks ? loadTasks() : Promise.resolve({ data: [] as Task[] }),
     canDecide
       ? supabase.from("approvals").select("*,proposer:proposed_by(full_name,email)").eq("venture_id", id).eq("status", "pending").order("created_at")
@@ -127,6 +131,14 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
       .eq("author_type", "user")
       .order("created_at", { ascending: false })
       .limit(60),
+    // Decisions waiting on Fleur (owner only, by row-level security) and progress updates from the team.
+    supabase
+      .from("studio_posts")
+      .select("*")
+      .eq("venture_id", id)
+      .or("and(kind.eq.decision,status.eq.open),kind.eq.update")
+      .order("created_at", { ascending: false })
+      .limit(12),
   ]);
 
   const modules = seeTasks ? await loadPathway(supabase, id) : [];
@@ -151,6 +163,10 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
   const next = tasks.filter((t) => (t.status === "todo" || t.status === "waiting") && !mineTask(t));
   const done = tasks.filter((t) => t.status === "done").sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const approvals = (apprRes.data ?? []) as Approval[];
+  // Before the Inbox database update is run this query fails and finds nothing.
+  const posts = (postsRes.error ? [] : (postsRes.data ?? [])) as Post[];
+  const decisions = profile.is_owner ? posts.filter((p) => p.kind === "decision").reverse() : [];
+  const updates = posts.filter((p) => p.kind === "update").slice(0, 4);
   const suggestions = suggRes.data ?? [];
   const dels = delsRes.data ?? [];
 
@@ -180,7 +196,7 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
         <div className="hero-body">
           <p className="hero-eyebrow">
             <span className={`dot${v.pm_busy ? " live" : ""}`} />
-            {openAsks.length || approvals.length || step ? "Your next step" : "Right now"}
+            {openAsks.length || approvals.length || decisions.length || step ? "Your next step" : "Right now"}
           </p>
 
           {openAsks.length > 0 ? (
@@ -195,6 +211,17 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
               {openAsks.length > 1 && (
                 <Link href={`/ventures/${id}/conversation`} className="small">
                   {openAsks.length - 1} more {openAsks.length === 2 ? "question" : "questions"} in PM chats
+                </Link>
+              )}
+            </>
+          ) : decisions.length > 0 ? (
+            <>
+              <h2 id="nextstep" className="hero-title">A decision is ready for you</h2>
+              <p className="hero-why">The team has done the groundwork and recommends an answer. Everything else keeps moving meanwhile.</p>
+              <DecisionCard p={decisions[0]} showVenture={false} />
+              {decisions.length + approvals.length > 1 && (
+                <Link href="/inbox" className="small">
+                  {decisions.length + approvals.length - 1} more in your Inbox
                 </Link>
               )}
             </>
@@ -378,6 +405,20 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
             </Link>
           </details>
         )}
+        {updates.length > 0 && (
+          <div className="rows" aria-label="Latest updates">
+            {updates.map((u) => (
+              <div key={u.id}>
+                <span className="swatch" />
+                <span>
+                  {u.title}
+                  {u.body && <span className="sub prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(u.body) }} />}
+                </span>
+                <span className="meta">{when(u.created_at)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {seeTasks && (
@@ -449,6 +490,8 @@ export default async function Home({ params }: { params: Promise<{ id: string }>
           </details>
         </section>
       )}
+
+      <SpaceCards supabase={supabase} ventureId={id} money={access.can("money", "view")} marketing={access.can("marketing", "view")} />
 
       {suggestions.length > 0 && (
         <details className="fold wash">
