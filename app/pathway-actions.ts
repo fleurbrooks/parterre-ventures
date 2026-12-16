@@ -262,3 +262,14 @@ export async function askPm(ventureId: string, formData: FormData) {
   revalidatePath(`/ventures/${ventureId}`, "layout");
   return { ok: true };
 }
+
+/** Ask the Project Manager to answer now, when a message of yours has gone unanswered. */
+export async function nudgePm(ventureId: string) {
+  const { supabase, profile } = await requireProfile();
+  const access = await ventureAccess(supabase, profile, ventureId);
+  if (!access.can("conversation", "edit")) return;
+  const admin = createAdminClient();
+  await admin.from("ventures").update({ pm_busy: true }).eq("id", ventureId);
+  after(() => runProjectManager(ventureId));
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}

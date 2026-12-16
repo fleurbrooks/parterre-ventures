@@ -7,8 +7,13 @@ import { Pathway } from "@/components/Pathway";
 import { loadPathway } from "@/lib/pathway";
 import { PmPanel } from "@/components/PmPanel";
 import { MessageCard, type Msg } from "@/components/Message";
-import { askPm } from "@/app/pathway-actions";
+import { askPm, nudgePm } from "@/app/pathway-actions";
+import { SubmitButton } from "@/components/SubmitButton";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+// Answers sent from any page (the Ask your PM panel, one-tap questions) start the PM from that page, so give every page time for it.
+export const maxDuration = 300;
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -30,6 +35,7 @@ export default async function VentureSite({ children, params }: { children: Reac
   const canTalk = access.can("conversation", "edit") && v.status !== "archived";
   // The latest of the conversation, for the "Ask your PM" panel. Access was checked above.
   let feed: { top: Msg[]; replies: Map<string, Msg[]> } | null = null;
+  let latest: Msg | null = null;
   if (canTalk) {
     const { data } = await createAdminClient()
       .from("messages")
@@ -39,11 +45,16 @@ export default async function VentureSite({ children, params }: { children: Reac
       .order("created_at", { ascending: false })
       .limit(30);
     const rows = (data ?? []) as unknown as Msg[];
+    latest = rows[0] ?? null;
     const ids = new Set(rows.map((m) => m.id));
     const replies = new Map<string, Msg[]>();
     for (const m of [...rows].reverse()) if (m.parent_id && ids.has(m.parent_id)) replies.set(m.parent_id, [...(replies.get(m.parent_id) ?? []), m]);
     feed = { top: rows.filter((m) => !m.parent_id || !ids.has(m.parent_id)).slice(0, 5), replies };
   }
+  // Has someone's latest message gone unanswered? Then offer to have the PM answer now.
+  const ageMin = latest ? (Date.now() - new Date(latest.created_at).getTime()) / 60_000 : 0;
+  const unanswered = !!latest && latest.author_type === "user" && ((!v.pm_busy && ageMin > 2) || (v.pm_busy && ageMin > 8));
+  const replying = !!latest && latest.author_type === "user" && v.pm_busy && !unanswered;
   const accent = accentFor(v);
   const base = `/ventures/${id}`;
   const items = [
@@ -67,6 +78,20 @@ export default async function VentureSite({ children, params }: { children: Reac
         </div>
         {items.length > 1 && <SubNav items={items} />}
       </header>
+      {replying && (
+        <p className="row small muted no-print" style={{ gap: 10, margin: 0 }} role="status">
+          <AutoRefresh active ms={4000} />
+          <span className="dot live" /> Your PM is writing a reply to your last message. It usually takes a minute or two.
+        </p>
+      )}
+      {unanswered && (
+        <form action={nudgePm.bind(null, id)} className="card wash row no-print" style={{ gap: 14, alignItems: "center", justifyContent: "space-between" }} role="status">
+          <span>Your PM hasn&apos;t answered your last message yet.</span>
+          <SubmitButton pending="Asking…" className="btn">
+            Ask it to answer now
+          </SubmitButton>
+        </form>
+      )}
       {seePath ? (
         <div className="venture-grid">
           <Pathway ventureId={id} modules={modules} canTick={canPlan} canPlan={canPlan} status={v.pathway_status ?? "none"} />
