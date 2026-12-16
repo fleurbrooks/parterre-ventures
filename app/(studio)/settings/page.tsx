@@ -1,4 +1,4 @@
-import { requireProfile, MODULES, LEVELS, MODULE_LABELS, type Level, type Module } from "@/lib/auth";
+import { requireProfile, DEFAULT_LEVEL, MODULES, LEVELS, MODULE_LABELS, type Level, type Module } from "@/lib/auth";
 import { MODELS, TIER_LABELS, providerAvailable, type Tier } from "@/lib/ai/models";
 import { cookies } from "next/headers";
 import { disconnectGoogle, inviteCollaborator, removeMember, resendInvite, setPassword, updateMember, updateName, updateStudioSettings } from "@/app/actions";
@@ -19,7 +19,7 @@ function PermissionSelects({ current }: { current?: Partial<Record<Module, Level
             <tr key={m}>
               <th scope="row">{MODULE_LABELS[m]}</th>
               <td>
-                <select name={`perm:${m}`} defaultValue={current?.[m] ?? (m === "costs" ? "none" : m === "deliverables" ? "view" : m === "approvals" ? "propose" : "edit")} aria-label={`${MODULE_LABELS[m]} access`}>
+                <select name={`perm:${m}`} defaultValue={current?.[m] ?? DEFAULT_LEVEL[m]} aria-label={`${MODULE_LABELS[m]} access`}>
                   {LEVELS.map((l) => (
                     <option key={l} value={l}>
                       {m === "approvals" && l === "edit" ? "Approve" : LEVEL_LABEL[l]}

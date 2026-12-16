@@ -7,6 +7,7 @@ import { accentFor, firstName, greeting } from "@/lib/journey";
 import { dismissSuggestion, exploreSuggestion } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { StageBar } from "@/components/StageBar";
+import { StudioOverview } from "@/components/StudioOverview";
 
 export const metadata = { title: "The Studio" };
 
@@ -131,6 +132,8 @@ export default async function StudioHome() {
           </div>
         )}
       </section>
+
+      {profile.is_owner && <StudioOverview supabase={supabase} ventures={list.map((v) => ({ id: v.id, name: v.name }))} />}
 
       <div className="two">
         {finished.length > 0 ? (

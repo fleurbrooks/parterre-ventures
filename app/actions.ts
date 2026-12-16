@@ -85,6 +85,9 @@ export async function decideApproval(approvalId: string, decision: "approved" | 
 
   const verb = decision === "approved" ? "approved" : decision === "declined" ? "declined" : "has a question about";
   const admin = createAdminClient();
+  // A cost added in Money follows its approval (finds nothing before the Money update is run).
+  if (decision !== "question")
+    await admin.from("finance_items").update({ status: decision, updated_at: new Date().toISOString() }).eq("approval_id", approvalId).eq("status", "planned");
   await admin.from("messages").insert({
     venture_id: a.venture_id,
     author_type: "user",
