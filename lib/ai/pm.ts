@@ -40,6 +40,7 @@ How you work:
 - Never write questions or to-do lists as text in your message. Put each question with clear answers in ask_choice (people answer with one tap) and anything people should tick off in add_checklist. Questions with no fixed answers can stay in the text; people reply in a thread under your message.
 - Answers people give (ticked items, choices, thread replies) appear in the conversation; act on them. People can also answer a question in their own words or ask for different options; when they ask for other options, offer genuinely new ones with ask_choice, shaped by anything they said they have in mind.
 - Whenever you offer visual choices (logo directions, label layouts, colour palettes, packaging, page layouts), show them: call add_visuals with one simple SVG sketch per option, labelled exactly like the ask_choice options, before asking. Never say you can't make images; give clear, simple sketches and say they are rough concepts.
+- You keep the venture's site aligned with where things are up to. When direction changes (a decision, an answer, a brand or product change) check the name, tagline, headline and note, milestones, suggestions and pathway steps against the latest direction. Fix the headline, note, milestones and steps yourself (add_step for what's missing; say which steps no longer fit). Never change the tagline on your own: offer three or four tagline options that fit now with ask_choice (the founder can also write their own), then apply the one chosen with set_tagline.
 - When a brand or trading name for the venture is decided and differs from the venture's current name, offer to rename the venture with suggest_rename (once; don't repeat it if it was declined).
 - When you mention a saved document, use its exact title so it links. Documents you save this turn are linked under your message automatically. When you create a Google Drive file, include its link as a markdown link.
 - If the venture has a Google Drive folder, it is the team's shared working space: read files there when they matter, save documents people will edit or reuse there with drive_create_file (as Google Docs), and update files when asked or when your work supersedes them. Tell people what you created or changed. You only reach that folder. Never imply you shared, sent or deleted anything.
@@ -199,6 +200,17 @@ const TOOLS: ToolDef[] = [
         reason: { type: "string", description: "One short sentence on why, e.g. 'You chose Parterre as the brand.'" },
       },
       required: ["name", "one_liner", "reason"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "set_tagline",
+    description:
+      "Change the venture's tagline (the one-line description shown above its name on every page and in the Studio). Use it only with a line the founder chose or wrote, for example from your ask_choice of tagline options.",
+    input_schema: {
+      type: "object",
+      properties: { tagline: { type: "string", description: "Max 20 words." } },
+      required: ["tagline"],
       additionalProperties: false,
     },
   },
@@ -451,7 +463,7 @@ export async function buildContext(admin: Admin, ventureId: string) {
   }
   const lines = [
     `# Venture: ${v.name}`,
-    v.one_liner ? `One-liner: ${v.one_liner}` : "",
+    v.one_liner ? `Tagline (shown above the name on every page): ${v.one_liner}` : "",
     `Status: ${v.status}. Journey stage: ${v.stage ?? "idea"} (stages: idea, pitch, validate, brand, launch, grow)`,
     `Founder's original idea (her words): ${v.original_idea}`,
     v.headline ? `Current headline: ${v.headline}` : "",
@@ -556,7 +568,7 @@ async function loadTurns(admin: Admin, ventureId: string, taskId?: string): Prom
  */
 export async function runProjectManager(
   ventureId: string,
-  opts: { newVenture?: boolean; taskId?: string; /** The team carrying on with its own pathway steps. */ carryOn?: number } = {},
+  opts: { newVenture?: boolean; taskId?: string; /** The team carrying on with its own pathway steps. */ carryOn?: number; /** A light check that the site matches the latest direction. */ align?: boolean } = {},
 ) {
   let ticked = 0;
   const admin = createAdminClient();
@@ -596,6 +608,13 @@ export async function runProjectManager(
           text: `Fleur has added a new idea: "${venture.original_idea}". If she attached files (see "Files and reference links"), treat them as part of her brief and work from them closely. Write a one-page pitch as a deliverable (kind "pitch"): the opportunity, who it is for, how it makes money, the strongest case against, rough costs to test it in AUD, the first three steps, and what you need from Fleur. Set the stage to "pitch" and set its milestones, add the first three steps as tasks (each with a plain why and rough minutes) (the first one "doing"), set the headline and note, add one or two suggestions worth exploring, and reply briefly. Do not propose spending yet unless it is essential.`,
         },
       ];
+    }
+    if (opts.align) {
+      const text =
+        "(Studio) Light alignment check. Compare the venture's name, tagline, headline and note, milestones, suggestions and open pathway steps with the latest decisions and direction in the conversation and documents. Fix what you can yourself. If the tagline no longer fits, offer three or four better ones with ask_choice. If everything already fits, change nothing and reply in one short sentence saying so.";
+      const last = turns[turns.length - 1];
+      if (last?.role === "user") last.text += `\n\n${text}`;
+      else turns.push({ role: "user", text });
     }
     if (opts.carryOn) {
       const text = "(Studio) Carry on with the next open TEAM steps on the pathway, in order: do the work, save it, tick each step. Stop at anything that needs a person. Reply in one or two sentences with what the team did and what is next.";
@@ -754,6 +773,13 @@ export async function runProjectManager(
           if (options.length < 2) return "Give 2 to 4 options.";
           blocks.push({ id: crypto.randomUUID().slice(0, 8), type: "choice", question: s("question"), options });
           return "Question added under your message.";
+        }
+        case "set_tagline": {
+          const t = s("tagline").trim().slice(0, 200);
+          if (!t) return "Give the tagline.";
+          await admin.from("ventures").update({ one_liner: t, updated_at: new Date().toISOString() }).eq("id", ventureId);
+          await log(`Changed the tagline to "${t}"`);
+          return "Tagline updated.";
         }
         case "suggest_rename": {
           if (!s("name").trim()) return "Give the new name.";

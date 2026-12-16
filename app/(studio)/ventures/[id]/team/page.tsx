@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { EXPERTS, isFinished, loadPathway, nextStep } from "@/lib/pathway";
+import { EXPERTS, expertFor, isMine, isTeamStep, loadPathway, type Step } from "@/lib/pathway";
 import { renderMarkdown } from "@/lib/markdown";
 import { setHumanExpert } from "@/app/pathway-actions";
 import { CopyText } from "@/components/CopyText";
@@ -30,16 +30,16 @@ export default async function Team({ params }: { params: Promise<{ id: string }>
   const admin = createAdminClient();
 
   const [{ data: owner }, { data: members }, modules, humansRes] = await Promise.all([
-    admin.from("profiles").select("full_name,email").eq("is_owner", true).limit(1).maybeSingle(),
-    admin.from("venture_members").select("user_id,profiles:user_id(full_name,email)").eq("venture_id", id),
+    admin.from("profiles").select("id,full_name,email,is_owner").eq("is_owner", true).limit(1).maybeSingle(),
+    admin.from("venture_members").select("user_id,profiles:user_id(id,full_name,email)").eq("venture_id", id),
     access.can("tasks", "view") ? loadPathway(supabase, id) : Promise.resolve([]),
     supabase.from("human_experts").select("id,role,when_needed,fee_note,brief,status").eq("venture_id", id).order("position"),
   ]);
   const people = [
-    ...(owner ? [{ name: owner.full_name ?? owner.email.split("@")[0], role: "Founder", color: "#7A3B3B" }] : []),
-    ...((members ?? []) as unknown as { profiles: { full_name: string | null; email: string } | null }[])
-      .filter((m) => m.profiles)
-      .map((m) => ({ name: m.profiles!.full_name ?? m.profiles!.email.split("@")[0], role: "Collaborator", color: "#8A5A2B" })),
+    ...(owner ? [{ name: owner.full_name ?? owner.email.split("@")[0], role: "Founder", color: "#7A3B3B", who: owner }] : []),
+    ...((members ?? []) as unknown as { profiles: { id: string; full_name: string | null; email: string } | null }[])
+      .filter((m) => m.profiles && m.profiles.id !== owner?.id)
+      .map((m) => ({ name: m.profiles!.full_name ?? m.profiles!.email.split("@")[0], role: "Collaborator", color: "#8A5A2B", who: m.profiles! })),
   ];
 
   // The AI team: the Project Manager, then each expert leading a part of the pathway.
@@ -48,11 +48,23 @@ export default async function Team({ params }: { params: Promise<{ id: string }>
     const k = m.expert && EXPERTS[m.expert] ? m.expert : "pm";
     leading.set(k, [...(leading.get(k) ?? []), m.title]);
   }
-  const working = (k: string) => {
-    const mod = modules.find((m) => (m.expert ?? "pm") === k && !isFinished(m));
-    const s = nextStep(mod ?? null);
-    return mod && s ? `${mod.title}: ${s.title}` : null;
-  };
+  // Each AI expert's own list: the open team steps it does, in plan order, and how many it has finished.
+  const lists = new Map<string, { open: Step[]; done: number }>();
+  const peopleLists = new Map<string, Step[]>();
+  for (const m of modules)
+    for (const st of m.steps) {
+      if (isTeamStep(st)) {
+        const k = expertFor(st, m.expert);
+        const l = lists.get(k) ?? { open: [], done: 0 };
+        if (st.done) l.done++;
+        else l.open.push(st);
+        lists.set(k, l);
+        if (!leading.has(k)) leading.set(k, []);
+      } else if (!st.done) {
+        for (const p of people) if (isMine(st, p.who)) peopleLists.set(p.who.id, [...(peopleLists.get(p.who.id) ?? []), st]);
+      }
+    }
+  const stepLink = (st: Step) => `/ventures/${id}/steps/${st.id}`;
   const onTeam = ["pm", ...[...leading.keys()].filter((k) => k !== "pm")];
   const onCall = Object.keys(EXPERTS).filter((k) => !onTeam.includes(k));
   const humans = ((humansRes.error ? [] : humansRes.data) ?? []) as Human[];
@@ -70,6 +82,23 @@ export default async function Team({ params }: { params: Promise<{ id: string }>
               <span>
                 <b>{p.name}</b>
                 <span className="sub">{p.role}</span>
+                {(peopleLists.get(p.who.id)?.length ?? 0) > 0 && (
+                  <span className="sub" style={{ marginTop: 6 }}>
+                    {peopleLists.get(p.who.id)!.length} step{peopleLists.get(p.who.id)!.length === 1 ? "" : "s"} with {p.who.id === profile.id ? "you" : p.name.split(" ")[0]}:{" "}
+                    {peopleLists.get(p.who.id)!.slice(0, 3).map((st, j) => (
+                      <span key={st.id}>
+                        {j > 0 && ", "}
+                        <Link href={stepLink(st)}>{st.title}</Link>
+                      </span>
+                    ))}
+                    {p.who.id === profile.id && peopleLists.get(p.who.id)!.length > 3 && (
+                      <>
+                        {" "}
+                        · <Link href="/my">See my list</Link>
+                      </>
+                    )}
+                  </span>
+                )}
               </span>
             </div>
           ))}
@@ -86,7 +115,7 @@ export default async function Team({ params }: { params: Promise<{ id: string }>
         <div className="people">
           {onTeam.map((k) => {
             const e = EXPERTS[k];
-            const now = working(k);
+            const l = lists.get(k);
             return (
               <div key={k} className="person">
                 <span className="av" style={{ background: e.color }}>{e.short}</span>
@@ -94,10 +123,31 @@ export default async function Team({ params }: { params: Promise<{ id: string }>
                   <b>{e.name}</b>
                   <span className="sub">{e.angle}</span>
                   {k !== "pm" && leading.get(k) && <span className="sub" style={{ marginTop: 6 }}>Leads: {leading.get(k)!.join(", ")}</span>}
-                  {now && (
-                    <span className="sub" style={{ marginTop: 4, color: "var(--accent)" }}>
-                      Now: {now}
+                  {l && (
+                    <span className="sub" style={{ marginTop: 6 }}>
+                      {l.open.length ? (
+                        <>
+                          <span style={{ color: "var(--accent)" }}>Now: </span>
+                          <Link href={stepLink(l.open[0])}>{l.open[0].title}</Link>
+                          {l.open.length > 1 && <> · {l.open.length - 1} more to do</>}
+                        </>
+                      ) : (
+                        "All its steps are done"
+                      )}
+                      {l.done > 0 && <> · {l.done} done</>}
                     </span>
+                  )}
+                  {l && l.open.length > 1 && (
+                    <details className="mini-list">
+                      <summary>Its list</summary>
+                      <ol>
+                        {l.open.map((st) => (
+                          <li key={st.id}>
+                            <Link href={stepLink(st)}>{st.title}</Link>
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
                   )}
                 </span>
               </div>

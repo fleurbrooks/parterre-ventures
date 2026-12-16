@@ -77,11 +77,10 @@ export async function rebalanceSteps(ventureId: string) {
     const toTeam = TEAM.includes(c.owner_label) && !TEAM.includes(old.owner_label ?? "");
     if (toTeam) moved++;
     if (c.owner_label === old.owner_label && (!c.title || c.title === old.title)) continue;
-    await admin
-      .from("pathway_steps")
-      .update({ owner_label: c.owner_label, ...(c.title ? { title: c.title } : {}) })
-      .eq("id", c.id)
-      .eq("venture_id", ventureId);
+    const upd = { owner_label: c.owner_label, ...(c.title ? { title: c.title } : {}) };
+    const r = await admin.from("pathway_steps").update(TEAM.includes(c.owner_label) ? { ...upd, owner_user_id: null } : upd).eq("id", c.id).eq("venture_id", ventureId);
+    // Before the step-guides update there is no owner_user_id column.
+    if (r.error) await admin.from("pathway_steps").update(upd).eq("id", c.id).eq("venture_id", ventureId);
   }
   return moved;
 }

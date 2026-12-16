@@ -436,6 +436,11 @@ button.milestone:hover { border-color: var(--line-strong); }
 .pw-steps button:hover { background: var(--paper); }
 .pw-steps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pw-steps li.on span:last-child { color: var(--muted); }
+.pw-steps .pw-step { display: flex; align-items: flex-start; }
+.pw-steps .pw-step button, .pw-steps .pw-step .pw-static { width: auto; padding: 6px 4px 6px 8px; }
+.pw-step-link { flex: 1; padding: 6px 8px 6px 4px; border-radius: 8px; color: var(--ink); text-decoration: none; line-height: 1.4; }
+.pw-step-link:hover { background: var(--paper); }
+.pw-steps li.on .pw-step-link { color: var(--muted); }
 .pw-box { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 5px; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: #fff; }
 .pw-box.on { background: var(--accent); border-color: var(--accent); }
 .pw-open { padding: 6px 8px 2px; }
@@ -648,3 +653,21 @@ table.ledger .acts select { width: auto; }
 .decision details > summary { cursor: pointer; color: var(--accent); }
 .decision textarea { width: 100%; }
 .decision.done h3 { font-size: 20px; }
+
+/* A step's own guide: numbered mini-steps to tick */
+.guide-steps { list-style: none; margin: 0; padding: 0; }
+.guide-steps li { border-bottom: 1px solid var(--line); }
+.guide-steps button, .guide-steps .static { all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 14px 4px; cursor: pointer; }
+.guide-steps .static { cursor: default; }
+.guide-steps .g-title { display: block; font-weight: 600; }
+.guide-steps .g-detail { display: block; color: var(--muted); font-size: 15px; margin-top: 4px; }
+.guide-steps .g-detail p { margin: 0; }
+.guide-steps li.on .g-title { color: var(--muted); text-decoration: line-through; }
+.step-open { display: inline-block; margin: -4px 0 6px 40px; font-size: 13px; font-weight: 600; }
+.step-open + .step-change { display: inline-block; margin-left: 14px; vertical-align: top; }
+.step-open + .step-change[open] { display: block; margin-left: 40px; }
+.mini-list { margin-top: 6px; font-size: 13.5px; }
+.mini-list > summary { cursor: pointer; color: var(--accent); list-style: none; }
+.mini-list > summary::-webkit-details-marker { display: none; }
+.mini-list ol { margin: 6px 0 0; padding-left: 18px; }
+.mini-list li { margin: 3px 0; }

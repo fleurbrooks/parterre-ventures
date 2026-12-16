@@ -112,6 +112,9 @@ export default async function PathwayPart({ params }: { params: Promise<{ id: st
                   </span>
                 </span>
               )}
+              <Link href={`/ventures/${id}/steps/${s.id}`} className="step-open no-print">
+                {s.done ? "See the guide" : "Open the step-by-step guide"}
+              </Link>
               {canTick && !s.done && (
                 <details className="step-change no-print">
                   <summary>{isTeamStep(s) ? "Step in or change" : "Change or hand to the team"}</summary>
