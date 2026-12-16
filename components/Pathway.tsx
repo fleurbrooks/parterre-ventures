@@ -112,20 +112,21 @@ export function Pathway({
                     </summary>
                     <ul className="pw-steps">
                       {m.steps.map((s) => (
-                        <li key={s.id} className={s.done ? "on" : undefined}>
+                        <li key={s.id} className={`pw-step${s.done ? " on" : ""}`}>
                           {canTick ? (
                             <form action={tickStep.bind(null, ventureId, s.id, !s.done)}>
-                              <button aria-pressed={s.done} title={s.done ? "Mark as not done" : "Tick when done"}>
+                              <button aria-pressed={s.done} title={s.done ? "Mark as not done" : "Tick when done"} aria-label={`${s.done ? "Reopen" : "Tick"}: ${s.title}`}>
                                 <StepTick on={s.done} />
-                                <span>{s.title}</span>
                               </button>
                             </form>
                           ) : (
                             <span className="pw-static">
                               <StepTick on={s.done} />
-                              <span>{s.title}</span>
                             </span>
                           )}
+                          <Link href={`${base}/steps/${s.id}`} className="pw-step-link">
+                            {s.title}
+                          </Link>
                         </li>
                       ))}
                       <li className="pw-open">

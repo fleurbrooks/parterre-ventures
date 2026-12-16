@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireOwner } from "@/lib/auth";
 import { accentFor } from "@/lib/journey";
 import { getConnection } from "@/lib/google/drive";
-import { linkDriveFolderFromLink, updateVentureDetails } from "@/app/pathway-actions";
+import { brainstormTagline, checkAlignment, linkDriveFolderFromLink, updateVentureDetails } from "@/app/pathway-actions";
 import { unlinkDriveFolder } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -55,6 +55,25 @@ export default async function VentureSettings({ params, searchParams }: { params
           <SubmitButton>Save details</SubmitButton>
         </div>
       </form>
+
+      <section className="card stack">
+        <h3>Keep it on track</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          Your PM checks each week that the name, tagline, what this site shows and the pathway steps still match where things are up to, and whenever the direction changes. Ask for fresh tagline ideas or a check any time.
+        </p>
+        <div className="row" style={{ gap: 10 }}>
+          <form action={brainstormTagline.bind(null, id)}>
+            <SubmitButton pending="Asking…" className="btn">
+              Brainstorm the tagline
+            </SubmitButton>
+          </form>
+          <form action={checkAlignment.bind(null, id)}>
+            <SubmitButton pending="Asking…" className="btn ghost">
+              Check everything is aligned
+            </SubmitButton>
+          </form>
+        </div>
+      </section>
 
       <section className="card stack">
         <h3>Pathway</h3>

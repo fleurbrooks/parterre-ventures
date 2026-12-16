@@ -284,7 +284,14 @@ export async function editStep(ventureId: string, stepId: string, formData: Form
   const lead = expertName(((s.pathway_modules as unknown as { expert: string | null } | null) ?? { expert: null }).expert);
   const newOwner = owner === "team" ? lead : owner === "me" ? (profile.full_name?.split(" ")[0] ?? who(profile)) : owner || s.owner_label;
   const admin = createAdminClient();
-  await admin.from("pathway_steps").update({ title: title || s.title, owner_label: newOwner }).eq("id", stepId).eq("venture_id", ventureId);
+  const ownerId = owner === "me" ? profile.id : owner === "team" ? null : undefined;
+  const upd = await admin
+    .from("pathway_steps")
+    .update({ title: title || s.title, owner_label: newOwner, ...(ownerId !== undefined ? { owner_user_id: ownerId } : {}) })
+    .eq("id", stepId)
+    .eq("venture_id", ventureId);
+  // Before the step-guides update there is no owner_user_id column.
+  if (upd.error) await admin.from("pathway_steps").update({ title: title || s.title, owner_label: newOwner }).eq("id", stepId).eq("venture_id", ventureId);
   const changes = [title && title !== s.title ? `renamed it to "${title}"` : "", newOwner !== s.owner_label ? `${owner === "team" ? "handed it to the team" : `gave it to ${newOwner}`}` : ""].filter(Boolean);
   if (!changes.length) return;
   await admin.from("activity").insert({ venture_id: ventureId, actor_label: who(profile), action: `Changed the step "${s.title}": ${changes.join(", ")}` });
@@ -315,4 +322,91 @@ export async function handStepsToTeam(ventureId: string) {
   });
   after(() => runProjectManager(ventureId));
   revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/** Take a step on: yourself, another member, or the AI team. */
+export async function takeStep(ventureId: string, stepId: string, formData: FormData) {
+  const { supabase, profile } = await requirePlanner(ventureId);
+  const choice = String(formData.get("taker") ?? "");
+  const { data: s } = await supabase.from("pathway_steps").select("title,owner_label,pathway_modules(expert)").eq("id", stepId).eq("venture_id", ventureId).maybeSingle();
+  if (!s) return;
+  const admin = createAdminClient();
+  let label: string;
+  let userId: string | null = null;
+  if (choice === "team") {
+    label = expertName(((s.pathway_modules as unknown as { expert: string | null } | null) ?? { expert: null }).expert);
+  } else if (choice.startsWith("expert:")) {
+    label = expertName(choice.slice(7));
+  } else {
+    userId = choice.startsWith("user:") ? choice.slice(5) : profile.id;
+    const { data: p } = await admin.from("profiles").select("full_name,email").eq("id", userId).maybeSingle();
+    if (!p) return;
+    label = (p.full_name ?? p.email.split("@")[0]).split(" ")[0];
+  }
+  const update = await admin.from("pathway_steps").update({ owner_label: label, owner_user_id: userId }).eq("id", stepId).eq("venture_id", ventureId);
+  // Before the step-guides update there is no owner_user_id column: keep the name only.
+  if (update.error) await admin.from("pathway_steps").update({ owner_label: label }).eq("id", stepId).eq("venture_id", ventureId);
+  await admin.from("activity").insert({ venture_id: ventureId, actor_label: who(profile), action: `"${s.title}" is now with ${userId ? label : `the team (${label})`}` });
+  if (!userId) {
+    await admin.from("messages").insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body: `Please have the team do the pathway step "${s.title}" now (${label}).` });
+    after(() => runProjectManager(ventureId));
+  }
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+  revalidatePath("/my");
+}
+
+/** Tick one line of a step's guide. */
+export async function tickGuideItem(ventureId: string, stepId: string, index: number) {
+  const { supabase } = await requirePlanner(ventureId);
+  const { data: s } = await supabase.from("pathway_steps").select("guide_checked").eq("id", stepId).eq("venture_id", ventureId).maybeSingle();
+  if (!s) return;
+  const set = new Set<number>((s.guide_checked as number[] | null) ?? []);
+  if (set.has(index)) set.delete(index);
+  else set.add(index);
+  await createAdminClient().from("pathway_steps").update({ guide_checked: [...set].sort((a, b) => a - b) }).eq("id", stepId).eq("venture_id", ventureId);
+  revalidatePath(`/ventures/${ventureId}/steps/${stepId}`);
+}
+
+/** Write the guide again, for example after the step changed. */
+export async function rewriteGuide(ventureId: string, stepId: string) {
+  await requirePlanner(ventureId);
+  await createAdminClient().from("pathway_steps").update({ guide: null, guide_at: null, guide_checked: [] }).eq("id", stepId).eq("venture_id", ventureId);
+  revalidatePath(`/ventures/${ventureId}/steps/${stepId}`);
+}
+
+/** Ask about a step: it goes to the PM, who answers with the step's expert. */
+export async function askAboutStep(ventureId: string, stepId: string, formData: FormData) {
+  const { supabase, profile } = await requireProfile();
+  const body = String(formData.get("body") ?? "").trim().slice(0, 4000);
+  if (!body) return;
+  const { data: s } = await supabase.from("pathway_steps").select("title").eq("id", stepId).eq("venture_id", ventureId).maybeSingle();
+  if (!s) return;
+  const { error } = await supabase.from("messages").insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body: `About the step "${s.title}": ${body}` });
+  if (error) return;
+  after(() => runProjectManager(ventureId));
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+}
+
+/** Ask the PM for fresh tagline options that fit where the venture is up to now. */
+export async function brainstormTagline(ventureId: string) {
+  const { profile } = await requirePlanner(ventureId);
+  const admin = createAdminClient();
+  await admin.from("messages").insert({
+    venture_id: ventureId,
+    author_type: "user",
+    author_id: profile.id,
+    body: "Let's brainstorm the tagline. Please offer three or four options that fit where we're up to now (I can also write my own), and say in a line why each fits.",
+  });
+  after(() => runProjectManager(ventureId));
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+  redirect(`/ventures/${ventureId}/conversation`);
+}
+
+/** Have the PM check now that the site matches where things are up to. */
+export async function checkAlignment(ventureId: string) {
+  await requirePlanner(ventureId);
+  const { alignVenture } = await import("@/lib/ai/align");
+  after(() => alignVenture(ventureId, true));
+  revalidatePath(`/ventures/${ventureId}`, "layout");
+  redirect(`/ventures/${ventureId}/conversation`);
 }
