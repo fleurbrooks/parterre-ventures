@@ -8,6 +8,7 @@ import { dismissSuggestion, exploreSuggestion } from "@/app/actions";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { StageBar } from "@/components/StageBar";
 import { StudioOverview } from "@/components/StudioOverview";
+import { hiddenVentureIds } from "@/lib/hidden";
 
 export const metadata = { title: "The Studio" };
 
@@ -20,8 +21,13 @@ const weekAgo = () => new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
 
 export default async function StudioHome() {
   const { supabase, profile } = await requireProfile();
-  const { data: ventures } = await supabase.from("ventures").select("*").neq("status", "archived").order("created_at");
-  const list = ventures ?? [];
+  const [{ data: ventures }, hidden] = await Promise.all([
+    supabase.from("ventures").select("*").neq("status", "archived").order("created_at"),
+    hiddenVentureIds(profile.is_owner),
+  ]);
+  // Ventures the owner has hidden (for example while showing someone the screen) stay off this page.
+  const list = (ventures ?? []).filter((v) => !hidden.has(v.id));
+  const shown = (vid: string | null) => !vid || !hidden.has(vid);
   // A collaborator on a single venture goes straight to its site.
   if (!profile.is_owner && list.length === 1) redirect(`/ventures/${list[0].id}`);
 
@@ -48,8 +54,8 @@ export default async function StudioHome() {
   const decides = (vid: string) =>
     profile.is_owner || !!mine?.some((m) => m.venture_id === vid && (m.permissions as Record<string, string>)?.approvals === "edit");
   const forYou = [
-    ...(decisions ?? []).map((d) => ({ id: d.id, venture_id: d.venture_id, title: d.title, est_cost_aud: d.cost_aud, href: `/inbox#d-${d.id}` })),
-    ...(pending ?? []).filter((a) => decides(a.venture_id)).map((a) => ({ ...a, href: `/ventures/${a.venture_id}` })),
+    ...(decisions ?? []).filter((d) => shown(d.venture_id)).map((d) => ({ id: d.id, venture_id: d.venture_id, title: d.title, est_cost_aud: d.cost_aud, href: `/inbox#d-${d.id}` })),
+    ...(pending ?? []).filter((a) => shown(a.venture_id) && decides(a.venture_id)).map((a) => ({ ...a, href: `/ventures/${a.venture_id}` })),
   ];
   const finished = [
     ...(dels ?? []).map((d) => ({ key: `d${d.id}`, vid: d.venture_id, title: d.title, at: d.created_at, href: `/ventures/${d.venture_id}/deliverables/${d.id}` })),
@@ -58,6 +64,7 @@ export default async function StudioHome() {
     .filter((x) => byId.has(x.vid))
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 6);
+  const visibleSugg = (sugg ?? []).filter((g) => shown(g.venture_id));
   const moving = list.filter((v) => v.status !== "paused").length;
   const spend = usage ? usage.reduce((s: number, r: { cost_usd: number }) => s + Number(r.cost_usd), 0) : null;
   const summary = [
@@ -107,9 +114,10 @@ export default async function StudioHome() {
         <div className="spread" style={{ alignItems: "baseline" }}>
           <h2 id="ventures" className="section-title">{profile.is_owner ? "Your ventures" : "Your projects"}</h2>
           {profile.is_owner && (
-            <Link href="/manage" className="small">
-              Restart, archive or delete
-            </Link>
+            <span className="row small" style={{ gap: 16 }}>
+              <Link href="/showing">Choose what shows</Link>
+              <Link href="/manage">Rename, archive or delete</Link>
+            </span>
           )}
         </div>
         {list.length === 0 ? (
@@ -159,10 +167,10 @@ export default async function StudioHome() {
           <div />
         )}
 
-        {(sugg ?? []).length > 0 && (
+        {visibleSugg.length > 0 && (
           <section className="card wash" aria-labelledby="explore">
             <h2 id="explore" className="eyebrow">Worth exploring</h2>
-            {(sugg ?? []).map((g) => (
+            {visibleSugg.map((g) => (
               <div key={g.id} className="stack" style={{ gap: 6 }}>
                 <p className="note" style={{ fontSize: 22 }}>{g.title}</p>
                 <p className="small muted">

@@ -8,6 +8,8 @@ export interface SiteLink {
   name: string;
   accent: string;
   hint: string;
+  /** Hidden by the owner: left out of the menu unless you're on that venture's site. */
+  hidden?: boolean;
 }
 
 /** The pill that moves between the Studio and the venture sites you belong to. */
@@ -19,6 +21,7 @@ export function SiteSwitcher({ sites, studioLabel }: { sites: SiteLink[]; studio
   }, [path]);
   const currentId = path.match(/^\/ventures\/([^/]+)/)?.[1];
   const current = sites.find((s) => s.id === currentId);
+  const listed = sites.filter((s) => !s.hidden || s.id === currentId);
   const label = current?.name ?? studioLabel ?? "Your projects";
   const accent = current?.accent ?? "#2F6B67";
 
@@ -39,10 +42,10 @@ export function SiteSwitcher({ sites, studioLabel }: { sites: SiteLink[]; studio
               <span className="site-name">{studioLabel}</span>
               {!current && <span className="hint">Here</span>}
             </Link>
-            {sites.length > 0 && <hr />}
+            {listed.length > 0 && <hr />}
           </>
         )}
-        {sites.map((s) => (
+        {listed.map((s) => (
           <Link key={s.id} href={`/ventures/${s.id}`} aria-current={s.id === currentId ? "page" : undefined}>
             <span className="swatch" style={{ background: s.accent }} />
             <span className="site-name">{s.name}</span>
