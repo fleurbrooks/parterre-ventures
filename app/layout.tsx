@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   title: { default: "Parterre Ventures · The Studio", template: "%s · Parterre Ventures" },
   description: "Fleur's venture studio.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "The Studio", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Parterre", statusBarStyle: "default" },
   robots: { index: false, follow: false },
 };
 
