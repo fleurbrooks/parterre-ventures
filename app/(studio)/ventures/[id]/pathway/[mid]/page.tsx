@@ -2,8 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
-import { EXPERTS, KIND_LABEL, done, isFinished, loadPathway } from "@/lib/pathway";
-import { focusModule, tickStep } from "@/app/pathway-actions";
+import { EXPERTS, KIND_LABEL, done, isFinished, isTeamStep, loadPathway } from "@/lib/pathway";
+import { editStep, focusModule, handStepsToTeam, tickStep } from "@/app/pathway-actions";
 import { Ring, StepTick } from "@/components/Pathway";
 import { PrintButton } from "@/components/PrintButton";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -28,6 +28,10 @@ export default async function PathwayPart({ params }: { params: Promise<{ id: st
   const d = done(m);
   const next = m.steps.find((s) => !s.done);
   const after = modules[i + 1];
+  // Steps across the whole pathway that sit with a person and are still open.
+  const withPeople = modules.flatMap((x) => x.steps).filter((st) => !st.done && !isTeamStep(st)).length;
+  const meta = (st: (typeof m.steps)[number]) =>
+    [isTeamStep(st) ? `Your team${st.owner_label && !/team/i.test(st.owner_label) ? ` · ${st.owner_label}` : ""}` : st.owner_label, duration(st.minutes), st.why].filter(Boolean).join(" · ");
 
   return (
     <div className="stack" style={{ gap: 28 }}>
@@ -48,6 +52,18 @@ export default async function PathwayPart({ params }: { params: Promise<{ id: st
           </span>
         </div>
       </section>
+
+      {canTick && withPeople >= 3 && (
+        <form action={handStepsToTeam.bind(null, id)} className="card wash row no-print" style={{ gap: 14, alignItems: "center", justifyContent: "space-between" }}>
+          <span>
+            <b>{withPeople} open steps are with people.</b>{" "}
+            <span className="muted">Let the team take everything it can, so you only do what truly needs you: approving spend, contacting people and going public.</span>
+          </span>
+          <SubmitButton pending="Handing over…" className="btn">
+            Hand them to the team
+          </SubmitButton>
+        </form>
+      )}
 
       {next && canTalk && (
         <section className="card wash no-print">
@@ -82,7 +98,7 @@ export default async function PathwayPart({ params }: { params: Promise<{ id: st
                     <span>
                       <span style={{ display: "block" }}>{s.title}</span>
                       <span className="small muted" style={{ display: "block", textDecoration: "none" }}>
-                        {[s.owner_label, duration(s.minutes), s.why].filter(Boolean).join(" · ")}
+                        {meta(s)}
                       </span>
                     </span>
                   </button>
@@ -92,9 +108,28 @@ export default async function PathwayPart({ params }: { params: Promise<{ id: st
                   <StepTick on={s.done} />
                   <span>
                     <span style={{ display: "block" }}>{s.title}</span>
-                    <span className="small muted" style={{ display: "block" }}>{[s.owner_label, duration(s.minutes), s.why].filter(Boolean).join(" · ")}</span>
+                    <span className="small muted" style={{ display: "block" }}>{meta(s)}</span>
                   </span>
                 </span>
+              )}
+              <Link href={`/ventures/${id}/steps/${s.id}`} className="step-open no-print">
+                {s.done ? "See the guide" : "Open the step-by-step guide"}
+              </Link>
+              {canTick && !s.done && (
+                <details className="step-change no-print">
+                  <summary>{isTeamStep(s) ? "Step in or change" : "Change or hand to the team"}</summary>
+                  <form action={editStep.bind(null, id, s.id)} className="stack" style={{ gap: 8 }}>
+                    <input name="title" defaultValue={s.title} aria-label="Step" />
+                    <div className="row" style={{ gap: 8 }}>
+                      {isTeamStep(s) ? (
+                        <button className="btn ghost small" name="owner" value="me">I&apos;ll do this myself</button>
+                      ) : (
+                        <button className="btn small" name="owner" value="team">Hand to the team</button>
+                      )}
+                      <button className="btn ghost small" name="owner" value="">Save wording</button>
+                    </div>
+                  </form>
+                </details>
               )}
             </li>
           ))}

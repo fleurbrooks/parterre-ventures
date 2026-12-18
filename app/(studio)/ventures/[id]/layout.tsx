@@ -8,6 +8,8 @@ import { loadPathway } from "@/lib/pathway";
 import { PmPanel } from "@/components/PmPanel";
 import { MessageCard, type Msg } from "@/components/Message";
 import { askPm, nudgePm } from "@/app/pathway-actions";
+import { after } from "next/server";
+import { alignVenture } from "@/lib/ai/align";
 import { SubmitButton } from "@/components/SubmitButton";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -55,6 +57,11 @@ export default async function VentureSite({ children, params }: { children: Reac
   const ageMin = latest ? (Date.now() - new Date(latest.created_at).getTime()) / 60_000 : 0;
   const unanswered = !!latest && latest.author_type === "user" && ((!v.pm_busy && ageMin > 2) || (v.pm_busy && ageMin > 8));
   const replying = !!latest && latest.author_type === "user" && v.pm_busy && !unanswered;
+  // A light weekly check that the site still matches where things are up to (claimed once, run in the background).
+  if (access.isOwner && v.pathway_status === "live" && "aligned_at" in v && !v.pm_busy) {
+    const due = !v.aligned_at || Date.now() - new Date(v.aligned_at).getTime() > 7 * 24 * 60 * 60_000;
+    if (due) after(() => alignVenture(id));
+  }
   const accent = accentFor(v);
   const base = `/ventures/${id}`;
   const items = [

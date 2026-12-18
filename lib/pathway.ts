@@ -11,6 +11,8 @@ export type Step = {
   why: string | null;
   minutes: number | null;
   owner_label: string | null;
+  /** The person who has taken it on, once they have (after the step-guides update). */
+  owner_user_id?: string | null;
   done: boolean;
   position: number;
 };
@@ -37,6 +39,37 @@ export const EXPERTS: Record<string, { name: string; short: string; angle: strin
   property: { name: "Property and planning expert", short: "Pl", angle: "Sites, zoning, approvals, buildings and staging for place-based ventures.", color: "#4A5D3A" },
   challenger: { name: "Challenger", short: "Ch", angle: "Makes the strongest honest case against the plan, and the cheapest test to settle it.", color: "#4F5E62" },
 };
+
+/**
+ * Who does a step. The AI team does everything it can by default; a person only where it truly
+ * needs them: approving spend over the allowance, contacting anyone outside, anything public,
+ * signing or registering in their own name, or something physical.
+ */
+export const TEAM_LABEL = "Your team";
+export function isTeamStep(s: { owner_label: string | null; owner_user_id?: string | null }) {
+  if (s.owner_user_id) return false;
+  const o = (s.owner_label ?? "").trim().toLowerCase();
+  if (!o) return true;
+  if (o === TEAM_LABEL.toLowerCase() || o.includes("team")) return true;
+  return Object.values(EXPERTS).some((e) => o === e.name.toLowerCase()) || /expert|strategist|project manager|challenger|specialist|\bpm\b/.test(o);
+}
+/** Which AI expert does a team step: the one named on it, or the part's lead. */
+export function expertFor(s: { owner_label: string | null }, moduleExpert: string | null): string {
+  const o = (s.owner_label ?? "").trim().toLowerCase();
+  const named = Object.entries(EXPERTS).find(([, e]) => e.name.toLowerCase() === o);
+  return named ? named[0] : moduleExpert && EXPERTS[moduleExpert] ? moduleExpert : "pm";
+}
+
+/** Is this person's step? Taken on by them, or named for them by first name. */
+export function isMine(s: { owner_label: string | null; owner_user_id?: string | null }, me: { id: string; full_name: string | null; email: string; is_owner?: boolean }) {
+  if (s.owner_user_id) return s.owner_user_id === me.id;
+  const first = (me.full_name ?? me.email.split("@")[0]).split(" ")[0].toLowerCase();
+  const o = (s.owner_label ?? "").trim().toLowerCase();
+  return !!o && !isTeamStep(s) && (o === first || o.split(/[\s,&]+/).includes(first) || (!!me.is_owner && (o === "founder" || o === "you")));
+}
+
+/** The expert's display name for a part's lead, used when a step is handed to the team. */
+export const expertName = (key: string | null) => (EXPERTS[key ?? "pm"] ?? EXPERTS.pm).name;
 
 export const KIND_LABEL: Record<ModuleKind, string> = {
   numbers: "Numbers",
@@ -96,10 +129,13 @@ type Db = {
 /** Load a venture's pathway. Before the pathway update is run in the database it finds none. */
 export async function loadPathway(db: unknown, ventureId: string): Promise<PathModule[]> {
   const d = db as Db;
-  const [mods, steps] = await Promise.all([
+  const cols = "id,module_id,title,why,minutes,owner_label,done,position";
+  let [mods, steps] = await Promise.all([
     d.from("pathway_modules").select("id,title,summary,kind,expert,position").eq("venture_id", ventureId).order("position"),
-    d.from("pathway_steps").select("id,module_id,title,why,minutes,owner_label,done,position").eq("venture_id", ventureId).order("position"),
+    d.from("pathway_steps").select(`${cols},owner_user_id`).eq("venture_id", ventureId).order("position"),
   ]);
+  // Before the step-guides update is run there is no owner_user_id column.
+  if (steps.error) steps = await d.from("pathway_steps").select(cols).eq("venture_id", ventureId).order("position");
   if (mods.error || steps.error) return [];
   const byModule = new Map<string, Step[]>();
   for (const s of (steps.data ?? []) as Step[]) {

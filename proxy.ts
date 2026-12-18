@@ -1,8 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-// /api/inbox checks its own key on every call.
-const PUBLIC_PATHS = ["/login", "/auth", "/privacy", "/terms", "/welcome", "/api/inbox"];
+// /api/inbox checks its own key on every call; /api/pm/carry-on checks its own signature.
+const PUBLIC_PATHS = ["/login", "/auth", "/privacy", "/terms", "/welcome", "/api/inbox", "/api/pm/carry-on"];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
