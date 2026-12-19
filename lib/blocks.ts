@@ -4,6 +4,7 @@ export type Block =
   | { id: string; type: "choice"; question: string; options: string[] }
   | { id: string; type: "visuals"; title: string; items: { label: string; svg: string }[] }
   | { id: string; type: "docs"; items: { id: string; title: string }[] }
+  | { id: string; type: "files"; items: { id: string; name: string; mime: string }[] }
   | { id: string; type: "rename"; name: string; one_liner: string; reason: string };
 
 /** Blocks that ask people for something (a tap or a tick), as opposed to ones that only show things. */
@@ -32,6 +33,7 @@ export function describeBlocks(blocks: Block[], responses: Responses) {
       if (b.type === "rename")
         return `[Suggested renaming the venture to "${b.name}": ${r.chose === "rename" ? `renamed${r.by ? ` by ${r.by}` : ""}` : r.chose === "keep" ? "kept the current name" : "not answered yet"}]`;
       if (b.type === "docs") return `[Linked documents: ${b.items.map((i) => i.title).join(", ")}]`;
+      if (b.type === "files") return `[Attached: ${b.items.map((i) => i.name).join(", ")}]`;
       if (b.type === "checklist") {
         const done = new Set(r.checked ?? []);
         return `[Checklist "${b.title}": ${b.items.map((it, i) => `${done.has(i) ? "✓" : "☐"} ${it}`).join("; ")}]`;

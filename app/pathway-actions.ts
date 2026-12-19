@@ -7,6 +7,8 @@ import { requireOwner, requireProfile } from "@/lib/auth";
 import { ventureAccess } from "@/lib/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runProjectManager } from "@/lib/ai/pm";
+import { summariseFile } from "@/lib/ai/files";
+import type { UploadedFile } from "@/app/actions";
 import { runPathwayPlanner } from "@/lib/ai/planner";
 import { QUESTIONS, expertName, type Proposal } from "@/lib/pathway";
 import { getItem, isFolder } from "@/lib/google/drive";
@@ -248,17 +250,55 @@ export async function linkDriveFolderFromLink(ventureId: string, formData: FormD
   redirect(`/ventures/${ventureId}/settings#drive`);
 }
 
-/** Ask the PM from the slide-in panel on any page. Stays on the page; the reply appears in the panel. */
+/** Ask the PM from the slide-in panel on any page, with photos or files attached if wanted. Stays on the page; the reply appears in the panel. */
 export async function askPm(ventureId: string, formData: FormData) {
   const { supabase, profile } = await requireProfile();
-  const body = String(formData.get("body") ?? "").trim().slice(0, 20000);
-  if (!body) return { ok: false };
+  let body = String(formData.get("body") ?? "").trim().slice(0, 20000);
+  // Attachments were uploaded straight to the venture's storage from the browser; list them in Files.
+  let uploaded: UploadedFile[] = [];
+  try {
+    const raw = JSON.parse(String(formData.get("files") ?? "[]"));
+    if (Array.isArray(raw)) uploaded = (raw as UploadedFile[]).filter((f) => f && typeof f.path === "string" && f.path.startsWith(`${ventureId}/`)).slice(0, 10);
+  } catch {
+    uploaded = [];
+  }
+  if (!body && !uploaded.length) return { ok: false };
+  let saved: { id: string; name: string; mime: string | null }[] = [];
+  if (uploaded.length) {
+    const { data, error } = await supabase
+      .from("venture_files")
+      .insert(
+        uploaded.map((f) => ({
+          venture_id: ventureId,
+          kind: "file",
+          name: String(f.name).slice(0, 200),
+          storage_path: f.path,
+          mime: f.mime || null,
+          size_bytes: Number(f.size) || null,
+          note: body ? `Attached in the PM chat: ${body.slice(0, 160)}` : "Attached in the PM chat",
+          added_by: profile.id,
+        })),
+      )
+      .select("id,name,mime");
+    if (error || !data) return { ok: false };
+    saved = data as typeof saved;
+    if (!body) body = `Here ${saved.length === 1 ? "is a file" : `are ${saved.length} files`} for you to look at.`;
+  }
   const where = String(formData.get("where") ?? "").trim().slice(0, 120);
-  const { error } = await supabase
-    .from("messages")
-    .insert({ venture_id: ventureId, author_type: "user", author_id: profile.id, body: where ? `${body}\n\n_(Asked while looking at ${where})_` : body });
+  const names = saved.length ? `\n\n_Attached: ${saved.map((f) => f.name).join(", ")}_` : "";
+  const { error } = await supabase.from("messages").insert({
+    venture_id: ventureId,
+    author_type: "user",
+    author_id: profile.id,
+    body: `${body}${names}${where ? `\n\n_(Asked while looking at ${where})_` : ""}`,
+    ...(saved.length ? { blocks: [{ id: crypto.randomUUID().slice(0, 8), type: "files", items: saved.map((f) => ({ id: f.id, name: f.name, mime: f.mime ?? "" })) }] } : {}),
+  });
   if (error) return { ok: false };
-  after(() => runProjectManager(ventureId));
+  after(async () => {
+    // Read the attachments first, so the PM knows what's in them when it replies.
+    await Promise.all(saved.map((f) => summariseFile(f.id).catch(() => undefined)));
+    await runProjectManager(ventureId);
+  });
   revalidatePath(`/ventures/${ventureId}`, "layout");
   return { ok: true };
 }

@@ -33,6 +33,7 @@ export const EXPERTS: Record<string, { name: string; short: string; angle: strin
   finance: { name: "Numbers expert", short: "$", angle: "Costs, pricing, margins, cash flow and whether it can pay its way.", color: "#5E6B3A" },
   product: { name: "Product and suppliers expert", short: "Pr", angle: "What you make or offer, how it is made, and who supplies it.", color: "#8A5A2B" },
   brand: { name: "Brand and design expert", short: "Br", angle: "Name, look, voice and packaging, shown as options you can react to.", color: "#7A3B3B" },
+  design: { name: "Graphic designer", short: "Gd", angle: "Makes the actual artwork: labels, logos, social graphics, packaging and mockups, ready to print or post.", color: "#A0522D" },
   marketing: { name: "Marketing expert", short: "Mk", angle: "Channels, launch plans and campaigns, with what each costs.", color: "#3D2346" },
   social: { name: "Social media strategist", short: "So", angle: "Content pillars, posting rhythm, captions and small tests to grow an audience.", color: "#6B4E71" },
   operations: { name: "Legal and risk expert", short: "Lr", angle: "Structure, licences, rules, insurance and what needs a professional.", color: "#2C4FA3" },

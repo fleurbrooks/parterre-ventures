@@ -65,6 +65,8 @@ export default async function Team({ params }: { params: Promise<{ id: string }>
       }
     }
   const stepLink = (st: Step) => `/ventures/${id}/steps/${st.id}`;
+  // The Graphic designer is on every venture's team: every venture needs labels, logos or graphics.
+  if (!leading.has("design")) leading.set("design", []);
   const onTeam = ["pm", ...[...leading.keys()].filter((k) => k !== "pm")];
   const onCall = Object.keys(EXPERTS).filter((k) => !onTeam.includes(k));
   const humans = ((humansRes.error ? [] : humansRes.data) ?? []) as Human[];
@@ -122,7 +124,12 @@ export default async function Team({ params }: { params: Promise<{ id: string }>
                 <span>
                   <b>{e.name}</b>
                   <span className="sub">{e.angle}</span>
-                  {k !== "pm" && leading.get(k) && <span className="sub" style={{ marginTop: 6 }}>Leads: {leading.get(k)!.join(", ")}</span>}
+                  {k === "design" && (
+                    <span className="sub" style={{ marginTop: 6 }}>
+                      <Link href={`/ventures/${id}/design`}>Ask for a design</Link>
+                    </span>
+                  )}
+                  {k !== "pm" && !!leading.get(k)?.length && <span className="sub" style={{ marginTop: 6 }}>Leads: {leading.get(k)!.join(", ")}</span>}
                   {l && (
                     <span className="sub" style={{ marginTop: 6 }}>
                       {l.open.length ? (
