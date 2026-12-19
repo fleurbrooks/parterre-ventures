@@ -77,6 +77,23 @@ export function MessageBlocks({ m, canAnswer, ventureId, isOwner = false }: { m:
             </form>
           );
         }
+        if (b.type === "files") {
+          return (
+            <div key={b.id} className="msg-files">
+              {b.items.map((f) =>
+                f.mime.startsWith("image/") ? (
+                  <a key={f.id} href={`/api/files/${f.id}`} target="_blank" rel="noreferrer" className="msg-file-img">
+                    <img src={`/api/files/${f.id}`} alt={f.name} loading="lazy" />
+                  </a>
+                ) : (
+                  <a key={f.id} href={`/api/files/${f.id}?download`} className="msg-file">
+                    <span aria-hidden="true">📎</span> {f.name}
+                  </a>
+                ),
+              )}
+            </div>
+          );
+        }
         if (b.type === "docs") {
           return (
             <div key={b.id} className="doc-cards">
@@ -197,9 +214,9 @@ export function MessageCard({
     <article id={`m-${m.id}`} className={`message${mine ? " mine" : ""}${isAgent ? " agent" : ""}${m.author_type === "system" ? " system" : ""}`}>
       <header className="who">
         <span className={`badge${isAgent ? " pm" : mine ? " me" : ""}`} aria-hidden="true">
-          {isAgent ? "PM" : m.author_type === "system" ? "!" : whoOf(m, meId).slice(0, 1).toUpperCase()}
+          {m.author_type === "specialist" && m.agent_name ? m.agent_name.split(" ").map((w) => w[0]).join("").slice(0, 2) : isAgent ? "PM" : m.author_type === "system" ? "!" : whoOf(m, meId).slice(0, 1).toUpperCase()}
         </span>
-        <span className="name">{isAgent ? "Your Project Manager" : whoOf(m, meId)}</span>
+        <span className="name">{m.author_type === "specialist" && m.agent_name ? `Your ${m.agent_name}` : isAgent ? "Your Project Manager" : whoOf(m, meId)}</span>
         <span className="time">{when(m.created_at)}</span>
         {tag && <span className={`msg-tag${tag.tone === "quiet" ? " quiet" : ""}`}>{tag.label}</span>}
       </header>

@@ -5,6 +5,7 @@ import { assertInside, createFile, createFolder, getConnection, kindLabel, listC
 import { MONEY_MARKETING_GUIDE, MONEY_MARKETING_TOOLS, moneyMarketingContext, runMoneyMarketingTool } from "./money-marketing";
 import { cleanSvg, describeBlocks, parseBlocks, type Block, type Responses } from "@/lib/blocks";
 import { isTeamStep } from "@/lib/pathway";
+import { createDesign, runDesign } from "./designer";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -17,6 +18,7 @@ export const SPECIALISTS = {
   operations: "Operations and risk specialist: structure, compliance, regulation (Australian), insurance and operational risks. Flags where a lawyer or regulator is needed.",
   social: "Social media strategist: content pillars, posting rhythm, captions, hooks, formats (carousels, Reels, Stories) and small two-week tests to grow an engaged audience. Honest about what is evidence and what is platform folklore.",
   property: "Property and planning specialist: sites, zoning and town planning (Queensland and local councils), approvals pathways, building and fit-out, staging and feasibility for place-based ventures. Flags where a town planner, surveyor or engineer is needed.",
+  design: "Graphic designer: turns brand directions into finished artwork (labels at exact print sizes, logos, social graphics, packaging, mockups), with print specs (bleed, safe area, minimum text size, paper and finish) and Australian label requirements in mind.",
   challenger: "Independent challenger: makes the strongest honest case against the current plan and names the cheapest test that would settle it.",
 } as const;
 
@@ -40,6 +42,8 @@ How you work:
 - Never write questions or to-do lists as text in your message. Put each question with clear answers in ask_choice (people answer with one tap) and anything people should tick off in add_checklist. Questions with no fixed answers can stay in the text; people reply in a thread under your message.
 - Answers people give (ticked items, choices, thread replies) appear in the conversation; act on them. People can also answer a question in their own words or ask for different options; when they ask for other options, offer genuinely new ones with ask_choice, shaped by anything they said they have in mind.
 - Whenever you offer visual choices (logo directions, label layouts, colour palettes, packaging, page layouts), show them: call add_visuals with one simple SVG sketch per option, labelled exactly like the ask_choice options, before asking. Never say you can't make images; give clear, simple sketches and say they are rough concepts.
+- The team has a Graphic designer who makes finished artwork: print-ready labels at exact sizes, logos, social post graphics, packaging, stickers and, when pictures are switched on, realistic mockups and photos (also from a photo people attached, such as their real bottle). When someone wants real artwork, or a design step comes up, brief it with ask_designer (what it is, the exact words on it, size, the feel, which uploaded file to start from). Its work appears on the venture's Design page and in Files, and it posts in the conversation itself. Say what you asked for; people can ask for changes on the Design page or through you.
+- People can attach photos and files when they message you; what each contains is listed under Files. Use them (e.g. a photo of their bottles for label sizing and mockups).
 - You keep the venture's site aligned with where things are up to. When direction changes (a decision, an answer, a brand or product change) check the name, tagline, headline and note, milestones, suggestions and pathway steps against the latest direction. Fix the headline, note, milestones and steps yourself (add_step for what's missing; say which steps no longer fit). Never change the tagline on your own: offer three or four tagline options that fit now with ask_choice (the founder can also write their own), then apply the one chosen with set_tagline.
 - When a brand or trading name for the venture is decided and differs from the venture's current name, offer to rename the venture with suggest_rename (once; don't repeat it if it was declined).
 - When you mention a saved document, use its exact title so it links. Documents you save this turn are linked under your message automatically. When you create a Google Drive file, include its link as a markdown link.
@@ -300,6 +304,24 @@ const TOOLS: ToolDef[] = [
         brief: { type: "string" },
       },
       required: ["specialist", "brief"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "ask_designer",
+    description:
+      "Brief the Graphic designer to make finished artwork, saved to the Design page and Files. mode artwork = print-ready vector files (labels, logos, social graphics, packaging); mode image = realistic pictures and mockups (only if pictures are switched on). Costs about US$0.05 to 0.20; use when people want real artwork, not for rough options (use add_visuals for those).",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["label", "logo", "social", "mockup", "packaging", "other"] },
+        mode: { type: "string", enum: ["artwork", "image"] },
+        brief: { type: "string", description: "What it is for, the exact words on it, the feel, colours, what to avoid." },
+        size: { type: "string", description: "Physical size for print (e.g. 70 x 30 mm) or square / portrait / landscape. Empty if unknown." },
+        count: { type: "integer", description: "1 to 4 options." },
+        reference_file: { type: "string", description: "Exact name of an uploaded image in Files to start from, or empty." },
+      },
+      required: ["kind", "mode", "brief", "size", "count", "reference_file"],
       additionalProperties: false,
     },
   },
@@ -767,6 +789,23 @@ export async function runProjectManager(
           });
           await log(`Consulted ${key} specialist`);
           return r.refused ? "The specialist declined this brief." : r.text || "(no output)";
+        }
+        case "ask_designer": {
+          if (!s("brief").trim()) return "Give the designer a brief.";
+          const mode = s("mode") === "image" && process.env.OPENAI_API_KEY ? "image" : "artwork";
+          let ref: string | null = null;
+          if (s("reference_file").trim()) {
+            const { data: rf } = await admin.from("venture_files").select("id").eq("venture_id", ventureId).eq("name", s("reference_file").trim()).order("created_at", { ascending: false }).limit(1).maybeSingle();
+            ref = rf?.id ?? null;
+          }
+          try {
+            const id = await createDesign(admin, ventureId, { kind: s("kind"), mode, brief: s("brief"), size_note: s("size"), count: Number(input.count ?? 3), reference_file_id: ref }, { id: null, type: "pm" });
+            await log(`Briefed the Graphic designer: ${s("brief").slice(0, 80)}`);
+            const r = await runDesign(id);
+            return `${mode !== s("mode") ? "Pictures aren't switched on, so the designer made print-ready artwork instead. " : ""}${r.summary} The designer has posted them in the conversation; don't repeat the pictures.`;
+          } catch {
+            return "The Design page isn't set up yet (it needs the update-14 database update). Use add_visuals for rough concepts meanwhile.";
+          }
         }
         case "ask_choice": {
           const options = (Array.isArray(input.options) ? input.options : []).map(String).filter(Boolean).slice(0, 4);
